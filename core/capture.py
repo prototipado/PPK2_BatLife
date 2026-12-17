@@ -249,6 +249,13 @@ class CaptureThread(threading.Thread):
         except Exception:
             return None
 
+    def _read_samples(self):
+        reader = getattr(self.ppk2, "read_samples", None)
+        if callable(reader):
+            return reader()
+        buf = self.ppk2.get_data()
+        return self.ppk2.get_samples(buf) if buf else ([], [])
+
     def _run_capture(self) -> CaptureResult:
         cfg = self.config
         sr = cfg.sample_rate_hz
@@ -265,13 +272,6 @@ class CaptureThread(threading.Thread):
             total += arr.size
             return arr.size
 
-        def read_samples():
-            reader = getattr(self.ppk2, "read_samples", None)
-            if callable(reader):
-                return reader()
-            buf = self.ppk2.get_data()
-            return self.ppk2.get_samples(buf) if buf else ([], [])
-
         # Drain any stale data
         _ = self.ppk2.get_data()
 
@@ -286,7 +286,7 @@ class CaptureThread(threading.Thread):
         self._emit_progress(0, target, "Capturando...")
 
         while not self._stop_event.is_set() and total < target:
-            samples_uA, _bits = read_samples()
+            samples_uA, _bits = self._read_samples()
             if samples_uA:
                 append_samples(samples_uA)
                 last_data = time.monotonic()
@@ -336,7 +336,7 @@ class CaptureThread(threading.Thread):
         while not self._stop_event.is_set() and collected < max_samples:
             if time.monotonic() - started >= float(cfg.trig_max_s):
                 break
-            samples_uA, _bits = read_samples()
+            samples_uA, _bits = self._read_samples()
             if not samples_uA:
                 if time.monotonic() - last_data > 5.0:
                     raise RuntimeError("No se reciben muestras del PPK2 durante 5 segundos. Verifica la conexión USB y vuelve a intentar.")
