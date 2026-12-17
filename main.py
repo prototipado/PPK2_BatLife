@@ -22,6 +22,8 @@ def build_parser() -> argparse.ArgumentParser:
     # Modo demo: guion automático + capturas PNG + index.html
     parser.add_argument("--demo", action="store_true",
                         help="Modo demo: recorre la UI con FakePPK2 y guarda capturas PNG + index.html")
+    parser.add_argument("--manual", action="store_true",
+                        help="Genera capturas y figuras para el manual de usuario")
     parser.add_argument("--out", metavar="CARPETA", default=None,
                         help="Carpeta de salida del modo demo (por defecto demo_screenshots/<fecha_hora>/)")
     parser.add_argument("--theme", choices=["dark", "light", "both"], default="both",
@@ -46,7 +48,7 @@ def main():
     # DPI awareness must be set before Tk creates the window, otherwise the
     # winfo_rootx/width rectangle won't match physical screen pixels on
     # high-DPI displays and screenshots get cropped.
-    if args.demo or args.demo_worker:
+    if args.demo or args.demo_worker or args.manual:
         from ui.demo import enable_dpi_awareness
         enable_dpi_awareness()
 
@@ -64,6 +66,11 @@ def main():
             seed=args.seed,
             exit_when_done=args.exit,
         )
+        return
+
+    if args.manual:
+        from ui.manual import run_manual
+        run_manual(out_dir=args.out, seed=args.seed)
         return
 
     if args.demo:
