@@ -25,7 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--manual", action="store_true",
                         help="Genera capturas y figuras para el manual de usuario")
     parser.add_argument("--out", metavar="CARPETA", default=None,
-                        help="Carpeta de salida del modo demo (por defecto demo_screenshots/<fecha_hora>/)")
+                        help="Carpeta de salida de --demo o --manual (por defecto: salida del demo o docs/img)")
     parser.add_argument("--theme", choices=["dark", "light", "both"], default="both",
                         help="Tema(s) para el modo demo (por defecto: both)")
     parser.add_argument("--size", choices=["1366x768", "1920x1080", "both"], default="both",

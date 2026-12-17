@@ -241,6 +241,70 @@ def _resistor(out):
     return _save(fig, out, 29, "validacion_resistencia")
 
 
+def _sweep_steps(out):
+    fig, ax = plt.subplots(figsize=(10, 4.5))
+    fig.patch.set_facecolor(BG); ax.set_facecolor("#ffffff")
+    times = [0, 1.4, 1.4, 2.8, 2.8, 4.2, 4.2, 5.6]
+    volts = [4.2, 4.2, 4.0, 4.0, 3.8, 3.8, 3.6, 3.6]
+    ax.step(times, volts, where="post", color=BLUE, linewidth=2.6)
+    for idx, (x, v) in enumerate(((.7, 4.2), (2.1, 4.0), (3.5, 3.8), (4.9, 3.6)), 1):
+        ax.scatter([x], [v], color=RED, s=55, zorder=3)
+        ax.text(x, v + .07, f"Punto {idx}", ha="center", fontsize=9)
+    ax.set_ylim(3.45, 4.45); ax.set_xlim(0, 5.7)
+    ax.set_xlabel("Tiempo de prueba (ilustrativo)"); ax.set_ylabel("VOUT (V)")
+    ax.set_title("Barrido escalonado: medir y estabilizar en cada punto", loc="left", fontsize=15, fontweight="bold")
+    ax.grid(True, color="#c6ccd3", alpha=.65)
+    ax.text(.03, .06, "Esquema explicativo; duración y número de puntos dependen de la configuración.",
+            transform=ax.transAxes, fontsize=9, color=GRAY)
+    fig.tight_layout()
+    return _save(fig, out, 20, "barrido_escalonado_puntos")
+
+
+def _sweep_result(out):
+    fig, ax = plt.subplots(figsize=(10, 4.5))
+    fig.patch.set_facecolor(BG); ax.set_facecolor("#ffffff")
+    volts, current = [4.2, 4.0, 3.8, 3.6], [18, 20, 24, 32]
+    ax.plot(volts, current, marker="o", color=BLUE, linewidth=2.4, markersize=7)
+    for v, i in zip(volts, current):
+        ax.annotate(f"{i} mA", (v, i), xytext=(0, 9), textcoords="offset points", ha="center", fontsize=9)
+    ax.invert_xaxis(); ax.set_xlabel("Voltaje de alimentación (V)"); ax.set_ylabel("Corriente media (mA)")
+    ax.set_title("Resultado ilustrativo: corriente en función del voltaje", loc="left", fontsize=15, fontweight="bold")
+    ax.grid(True, color="#c6ccd3", alpha=.65)
+    ax.text(.03, .06, "Datos ficticios para explicar la lectura; no son una especificación del DUT.",
+            transform=ax.transAxes, fontsize=9, color=GRAY)
+    fig.tight_layout()
+    return _save(fig, out, 21, "barrido_resultado_corriente")
+
+
+def _ramp(out):
+    fig, ax = plt.subplots(figsize=(10, 4.5))
+    fig.patch.set_facecolor(BG); ax.set_facecolor("#ffffff")
+    t, volts, current = [0, 1, 2, 3, 4, 5, 6], [4.2, 4.1, 4.0, 3.9, 3.8, 3.7, 3.6], [20, 21, 22, 35, 23, 24, 25]
+    ax.plot(t, volts, color=BLUE, linewidth=2.3, marker="o")
+    ax2 = ax.twinx(); ax2.plot(t, current, color=RED, linewidth=2.0, marker="s")
+    ax.axvline(3, color=GRAY, linestyle="--", alpha=.7)
+    ax.annotate("cambio o reinicio posible", (3, 3.9), xytext=(3.6, 4.12),
+                arrowprops={"arrowstyle": "->", "color": RED}, fontsize=9)
+    ax.set_xlabel("Avance de rampa (ilustrativo)"); ax.set_ylabel("VOUT (V)", color=BLUE)
+    ax2.set_ylabel("Corriente (mA)", color=RED)
+    ax.set_title("Rampa comprimida: observar eventos al variar la tensión", loc="left", fontsize=14, fontweight="bold")
+    ax.grid(True, color="#c6ccd3", alpha=.65); fig.tight_layout()
+    return _save(fig, out, 22, "barrido_rampa_eventos")
+
+
+def _brownout(out):
+    fig, ax = _base("Aviso previo a una prueba de brownout", figsize=(9, 4.5))
+    _box(ax, (1.0, 2.5), (3.2, 1.0), "Antes de continuar\nEl DUT puede reiniciarse o quedar inestable",
+         face="#fff4d6", edge="#b7791f", fontsize=11, weight="bold")
+    _box(ax, (1.0, .85), (1.35, .7), "Cancelar", face="#ffffff", edge=GRAY)
+    _box(ax, (2.85, .85), (1.35, .7), "Continuar", face="#fde8e7", edge=RED)
+    ax.text(6.8, 3.0, "Revisa el voltaje y el estado permitido\npor el dispositivo antes de ejecutar.",
+            ha="center", va="center", fontsize=12, color=BLACK)
+    ax.text(6.8, 1.3, "Dibujo explicativo del aviso; consulta el mensaje de tu versión.",
+            ha="center", va="center", fontsize=9, color=GRAY, wrap=True)
+    return _save(fig, out, 23, "aviso_brownout", svg=False)
+
+
 def generate_manual_diagrams(out_dir: str | Path, profile_path: str | Path) -> dict:
     out = Path(out_dir)
     profile_path = Path(profile_path)
@@ -252,6 +316,10 @@ def generate_manual_diagrams(out_dir: str | Path, profile_path: str | Path) -> d
         12: _timeline(out),
         18: _soc(out, profile_path),
         19: _sweep(out, profile_path),
+        20: _sweep_steps(out),
+        21: _sweep_result(out),
+        22: _ramp(out),
+        23: _brownout(out),
         29: _resistor(out),
     }
     return entries

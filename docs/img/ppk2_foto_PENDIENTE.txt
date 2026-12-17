@@ -1,0 +1,3 @@
+Insertar una fotografía propia, frontal y nítida del Nordic PPK2.
+Rotular sobre la foto, tras verificar físicamente el equipo: USB, VOUT, GND y puerto digital.
+No reutilizar imágenes del manual de Nordic ni inferir la ubicación de los contactos.

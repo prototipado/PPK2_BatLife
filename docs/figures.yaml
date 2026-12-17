@@ -1,0 +1,224 @@
+[
+  {
+    "number": 1,
+    "caption": "Pantalla principal con las áreas de trabajo",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_01.png",
+    "annotated": "img/fig_01_anotada.png"
+  },
+  {
+    "number": 2,
+    "caption": "Conexión entre PC, PPK2 y dispositivo bajo prueba",
+    "section": "Diagramas",
+    "clean": "img/fig_02_conexion_pc_ppk2_dut_limpia.png",
+    "annotated": "img/fig_02_conexion_pc_ppk2_dut_anotada.png",
+    "svg": "img/fig_02_conexion_pc_ppk2_dut.svg"
+  },
+  {
+    "number": 3,
+    "caption": "PPK2: completar con fotografía del equipo real",
+    "section": "Diagramas",
+    "clean": "img/fig_03_ppk2_conectores_placeholder_limpia.png",
+    "annotated": "img/fig_03_ppk2_conectores_placeholder_anotada.png",
+    "svg": null
+  },
+  {
+    "number": 4,
+    "caption": "Archivos de la carpeta de instalación",
+    "section": "Diagramas",
+    "clean": "img/fig_04_carpeta_instalacion_limpia.png",
+    "annotated": "img/fig_04_carpeta_instalacion_anotada.png",
+    "svg": null
+  },
+  {
+    "number": 5,
+    "caption": "Barra superior: conexión, modo y ayuda",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_05.png",
+    "annotated": "img/fig_05_anotada.png"
+  },
+  {
+    "number": 6,
+    "caption": "Aislamiento de conexiones de depuración",
+    "section": "Diagramas",
+    "clean": "img/fig_06_aislacion_debugger_uart_limpia.png",
+    "annotated": "img/fig_06_aislacion_debugger_uart_anotada.png",
+    "svg": "img/fig_06_aislacion_debugger_uart.svg"
+  },
+  {
+    "number": 7,
+    "caption": "Paso 1: batería y salida",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_07.png",
+    "annotated": "img/fig_07_anotada.png"
+  },
+  {
+    "number": 8,
+    "caption": "Captura activa en curso",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_08.png",
+    "annotated": "img/fig_08_anotada.png"
+  },
+  {
+    "number": 9,
+    "caption": "Captura activa completa",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_09.png",
+    "annotated": "img/fig_09_anotada.png"
+  },
+  {
+    "number": 10,
+    "caption": "Captura sleep en curso",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_10.png",
+    "annotated": "img/fig_10_anotada.png"
+  },
+  {
+    "number": 11,
+    "caption": "Captura sleep completa",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_11.png",
+    "annotated": "img/fig_11_anotada.png"
+  },
+  {
+    "number": 12,
+    "caption": "Ciclo de medición activa y sleep",
+    "section": "Diagramas",
+    "clean": "img/fig_12_ciclo_activo_sleep_limpia.png",
+    "annotated": "img/fig_12_ciclo_activo_sleep_anotada.png",
+    "svg": "img/fig_12_ciclo_activo_sleep.svg"
+  },
+  {
+    "number": 13,
+    "caption": "Resultados y estimación de vida",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_13.png",
+    "annotated": "img/fig_13_anotada.png"
+  },
+  {
+    "number": 14,
+    "caption": "Selección de un intervalo de corriente",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_14.png",
+    "annotated": "img/fig_14_anotada.png"
+  },
+  {
+    "number": 15,
+    "caption": "Escenario Optimizado y comparación de vida",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_15.png",
+    "annotated": "img/fig_15_anotada.png"
+  },
+  {
+    "number": 16,
+    "caption": "Comparación de perfiles guardados",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_16.png",
+    "annotated": "img/fig_16_anotada.png"
+  },
+  {
+    "number": 17,
+    "caption": "Selector de perfil SOC/OCV",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_17.png",
+    "annotated": "img/fig_17_anotada.png"
+  },
+  {
+    "number": 18,
+    "caption": "Perfil SOC/OCV y voltaje de corte",
+    "section": "Diagramas",
+    "clean": "img/fig_18_curva_ocv_soc_corte_limpia.png",
+    "annotated": "img/fig_18_curva_ocv_soc_corte_anotada.png",
+    "svg": "img/fig_18_curva_ocv_soc_corte.svg"
+  },
+  {
+    "number": 19,
+    "caption": "Integración de la vida estimada durante el barrido",
+    "section": "Diagramas",
+    "clean": "img/fig_19_integracion_barrido_soc_limpia.png",
+    "annotated": "img/fig_19_integracion_barrido_soc_anotada.png",
+    "svg": "img/fig_19_integracion_barrido_soc.svg"
+  },
+  {
+    "number": 20,
+    "caption": "Barrido escalonado: puntos de voltaje y medición",
+    "section": "Diagramas",
+    "clean": "img/fig_20_barrido_escalonado_puntos_limpia.png",
+    "annotated": "img/fig_20_barrido_escalonado_puntos_anotada.png",
+    "svg": "img/fig_20_barrido_escalonado_puntos.svg"
+  },
+  {
+    "number": 21,
+    "caption": "Ejemplo ilustrativo de corriente por voltaje",
+    "section": "Diagramas",
+    "clean": "img/fig_21_barrido_resultado_corriente_limpia.png",
+    "annotated": "img/fig_21_barrido_resultado_corriente_anotada.png",
+    "svg": "img/fig_21_barrido_resultado_corriente.svg"
+  },
+  {
+    "number": 22,
+    "caption": "Rampa de voltaje y respuesta de corriente ilustrativas",
+    "section": "Diagramas",
+    "clean": "img/fig_22_barrido_rampa_eventos_limpia.png",
+    "annotated": "img/fig_22_barrido_rampa_eventos_anotada.png",
+    "svg": "img/fig_22_barrido_rampa_eventos.svg"
+  },
+  {
+    "number": 23,
+    "caption": "Aviso conceptual antes de una prueba de brownout",
+    "section": "Diagramas",
+    "clean": "img/fig_23_aviso_brownout_limpia.png",
+    "annotated": "img/fig_23_aviso_brownout_anotada.png",
+    "svg": null
+  },
+  {
+    "number": 24,
+    "caption": "Ventana Acerca de y atribución",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_24.png",
+    "annotated": "img/fig_24_anotada.png"
+  },
+  {
+    "number": 25,
+    "caption": "Ajustes de captura y parámetros de batería",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_25.png",
+    "annotated": "img/fig_25_anotada.png"
+  },
+  {
+    "number": 26,
+    "caption": "Tabla Capturado y Optimizado",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_26.png",
+    "annotated": "img/fig_26_anotada.png"
+  },
+  {
+    "number": 27,
+    "caption": "Gráficos de corriente y perfil SOC/OCV",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_27.png",
+    "annotated": "img/fig_27_anotada.png"
+  },
+  {
+    "number": 28,
+    "caption": "Acciones de perfiles y exportación CSV",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_28.png",
+    "annotated": "img/fig_28_anotada.png"
+  },
+  {
+    "number": 29,
+    "caption": "Comprobación funcional con una resistencia",
+    "section": "Diagramas",
+    "clean": "img/fig_29_validacion_resistencia_limpia.png",
+    "annotated": "img/fig_29_validacion_resistencia_anotada.png",
+    "svg": "img/fig_29_validacion_resistencia.svg"
+  },
+  {
+    "number": 30,
+    "caption": "Comparación de los temas oscuro y claro",
+    "section": "Interfaz y operaciones",
+    "clean": "img/fig_30.png",
+    "annotated": "img/fig_30_anotada.png"
+  }
+]

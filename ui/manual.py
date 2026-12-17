@@ -18,8 +18,6 @@ CAPTIONS = {
     10: "Captura sleep en curso", 11: "Captura sleep completa", 13: "Resultados y estimación de vida",
     14: "Selección de un intervalo de corriente", 15: "Escenario Optimizado y comparación de vida",
     16: "Comparación de perfiles guardados", 17: "Selector de perfil SOC/OCV",
-    20: "Barrido escalonado durante la adquisición", 21: "Resultados del barrido escalonado",
-    22: "Barrido en rampa con cambio de comportamiento", 23: "Aviso de brownout antes de ejecutar",
     24: "Ventana Acerca de y atribución", 25: "Ajustes de captura y parámetros de batería",
     26: "Tabla Capturado y Optimizado", 27: "Gráficos de corriente y perfil SOC/OCV",
     28: "Acciones de perfiles y exportación CSV", 30: "Comparación de los temas oscuro y claro",
@@ -30,8 +28,7 @@ SOURCE = {
     8: "04_capturando_activo", 9: "05_activo_completo", 10: "06_capturando_sleep",
     11: "07_sleep_completo", 13: "08_resultados", 14: "09_seleccion_de_rango",
     15: "10_what_if", 16: "11_comparar_perfiles", 17: "14_selector_quimica",
-    20: "15_barrido_en_curso", 21: "16_barrido_completo", 22: "17_barrido_rampa_anomalias",
-    23: "18_brownout", 24: "13_acerca_de", 25: "03_bateria_configurada",
+    24: "13_acerca_de", 25: "03_bateria_configurada",
     26: "08_resultados", 27: "08_resultados", 28: "08_resultados",
 }
 
@@ -64,15 +61,41 @@ def run_manual(out_dir: str | Path | None = None, seed: int = 1234) -> Path:
     work = out.parent / ".manual_demo"
     # The existing scripted demo exercises the real UI using FakePPK2 and never
     # opens the serial port or energizes a physical device.
-    run_demo(out_dir=str(work), theme="both", size="1366x768", seed=seed,
-             exit_when_done=True)
+    can_grab = False
+    try:
+        from PIL import ImageGrab
+        probe = ImageGrab.grab(bbox=(0, 0, 2, 2))
+        can_grab = probe.size == (2, 2)
+    except Exception:
+        pass
+    if can_grab:
+        run_demo(out_dir=str(work), theme="both", size="1366x768", seed=seed,
+                 exit_when_done=True)
+    else:
+        print("[manual] captura de escritorio no disponible; reutilizo las últimas capturas del demo.",
+              flush=True)
     rows = []
     manifest = work / "demo_manifest.jsonl"
     by_key = {}
     if manifest.exists():
         for line in manifest.read_text(encoding="utf-8").splitlines():
             item = json.loads(line)
-            by_key[(item.get("theme"), item.get("name"))] = work / item["file"]
+            candidate = work / item["file"]
+            if candidate.exists() and candidate.stat().st_size > 1024:
+                by_key[(item.get("theme"), item.get("name"))] = candidate
+    required = set(SOURCE.values()) | {"08_resultados"}
+    if not all((theme, name) in by_key for theme in ("dark", "light") for name in required):
+        old_runs = sorted((root / "demo_screenshots").glob("*"), key=lambda p: p.stat().st_mtime,
+                          reverse=True)
+        old_run = next((p for p in old_runs if p.is_dir() and all(
+            (p / theme / "1366x768" / f"{name}.png").exists()
+            for theme in ("dark", "light") for name in required)), None)
+        if old_run:
+            for theme in ("dark", "light"):
+                for name in required:
+                    by_key[(theme, name)] = old_run / theme / "1366x768" / f"{name}.png"
+        else:
+            raise RuntimeError("No hay capturas completas de demo. Ejecuta --demo en un escritorio interactivo y vuelve a usar --manual.")
     diagram_entries = generate_manual_diagrams(out, soc_profiles_dir() / "LiIon.csv")
     for number, source_name in SOURCE.items():
         source = by_key.get(("dark", source_name))
@@ -112,7 +135,12 @@ def run_manual(out_dir: str | Path | None = None, seed: int = 1234) -> Path:
             2: "Conexión entre PC, PPK2 y dispositivo bajo prueba", 3: "PPK2: completar con fotografía del equipo real",
             4: "Archivos de la carpeta de instalación", 6: "Aislamiento de conexiones de depuración",
             12: "Ciclo de medición activa y sleep", 18: "Perfil SOC/OCV y voltaje de corte",
-            19: "Integración de la vida estimada durante el barrido", 29: "Comprobación funcional con una resistencia",
+            19: "Integración de la vida estimada durante el barrido",
+            20: "Barrido escalonado: puntos de voltaje y medición",
+            21: "Ejemplo ilustrativo de corriente por voltaje",
+            22: "Rampa de voltaje y respuesta de corriente ilustrativas",
+            23: "Aviso conceptual antes de una prueba de brownout",
+            29: "Comprobación funcional con una resistencia",
         }[n], "section": "Diagramas", **entry})
     rows.sort(key=lambda item: item["number"])
     (out.parent / "figures.yaml").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
