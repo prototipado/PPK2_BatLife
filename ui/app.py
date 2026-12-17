@@ -767,7 +767,7 @@ class BattLabApp(ctk.CTk):
         self.ramp_end_var = ctk.StringVar(value="3.2")
         self._row(body, STR["ramp_end_v"],
                   ctk.CTkEntry(body, textvariable=self.ramp_end_var, **self.entry_kw), 11)
-        self.ramp_speed_var = ctk.StringVar(value="25")
+        self.ramp_speed_var = ctk.StringVar(value="5")
         self._row(body, STR["ramp_speed"],
                   ctk.CTkEntry(body, textvariable=self.ramp_speed_var, **self.entry_kw), 12)
         self.ramp_max_step_var = ctk.StringVar(value="25")
@@ -887,7 +887,7 @@ class BattLabApp(ctk.CTk):
             fast_sleep_capture_s=sleep_capture,
             ramp_start_v=self._float(self.ramp_start_var.get(), 4.2),
             ramp_end_v=self._float(self.ramp_end_var.get(), 3.2),
-            ramp_speed_mv_s=abs(self._float(self.ramp_speed_var.get(), 25.0)),
+            ramp_speed_mv_s=abs(self._float(self.ramp_speed_var.get(), 5.0)),
             ramp_max_step_mv=max(1.0, self._float(self.ramp_max_step_var.get(), 25.0)),
             ramp_active_period_s=max(0.05, self._float(self.ramp_active_period_var.get(), 1.0)),
             ramp_restart_each_step=bool(self.ramp_restart_var.get()),

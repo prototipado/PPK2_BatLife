@@ -36,6 +36,7 @@ MIN_VOLTAGE_MV = 800
 MAX_VOLTAGE_MV = 5000
 DEFAULT_SETTLE_S = 2.0
 DEFAULT_MAX_STEP_MV = 25.0
+DEFAULT_RAMP_SPEED_MV_S = 5.0
 
 
 class SweepCancelled(RuntimeError):
@@ -299,7 +300,7 @@ class SweepConfig:
     # Ramp
     ramp_start_v: float = 4.2
     ramp_end_v: float = 3.2
-    ramp_speed_mv_s: float = 25.0
+    ramp_speed_mv_s: float = DEFAULT_RAMP_SPEED_MV_S
     ramp_max_step_mv: float = DEFAULT_MAX_STEP_MV
     ramp_active_period_s: float = 1.0
     ramp_restart_each_step: bool = False  # fallback for device-specific safety

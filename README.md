@@ -67,7 +67,7 @@ La estabilización automática declara el voltaje asentado cuando la variación 
 
 - **Escalonado:** recorre todos los puntos SOC/OCV/ESR.
 - **Rápido:** muestras cortas (sleep de captura ~3 s) pero calcula con el período real; muestra tiempo estimado antes de empezar y restante durante el barrido.
-- **Rampa comprimida:** barre `V_inicio → V_fin` a una velocidad mV/s (con micro-pasos opcionales con stop/restart). Guarda voltaje medio, I promedio, pico y duración de cada ciclo activo+sleep, construye la curva I vs V y marca anomalías: reinicios (caída a ~0 y reaparición del patrón de arranque), cambios de forma del evento y cambios de nivel en sleep. Avisa si la velocidad supera `(paso máximo por evento activo, 25 mV por defecto) / (período del evento activo)`.
+- **Rampa comprimida:** barre `V_inicio → V_fin` a una velocidad mV/s (5 mV/s por defecto; una rampa de 1 V tarda unos 3 min 20 s), con micro-pasos opcionales con stop/restart. Guarda voltaje medio, I promedio, pico y duración de cada ciclo activo+sleep, construye la curva I vs V y marca anomalías: reinicios (caída a ~0 y reaparición del patrón de arranque), cambios de forma del evento y cambios de nivel en sleep. Avisa si la velocidad supera `(paso máximo por evento activo, 25 mV por defecto) / (período del evento activo)`.
 
 La ventana de resultados muestra el gráfico **I promedio vs V** con anomalías marcadas, **vida acumulada vs SOC**, tabla SOC/V/I_prom/tiempo, vida en horas y días, método simple, diferencia y un botón para enviar el resultado a la columna **Optimizado**. El barrido se puede guardar en JSON/CSV, cargar en la app y comparar en **Comparar perfiles**.
 
