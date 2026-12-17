@@ -65,6 +65,8 @@ STR = {
     "comparison": "Comparar perfiles",
     "file": "Archivo",
     "help": "Ayuda",
+    "theme_dark": "Oscuro",
+    "theme_light": "Claro",
     "about": "Acerca de",
     "about_title": "Acerca de BattLab PPK2",
     "about_text": (

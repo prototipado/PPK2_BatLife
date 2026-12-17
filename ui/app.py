@@ -282,13 +282,15 @@ class _SweepDeviceAdapter:
 
 class BattLabApp(ctk.CTk):
     def __init__(self, mock: bool = False, soc_dir: Optional[Path] = None,
-                 theme: str = "dark", window_size: Optional[tuple[int, int]] = None,
+                 theme: Optional[str] = None, window_size: Optional[tuple[int, int]] = None,
                  ppk2=None):
         super().__init__()
         self.mock = mock
         self.soc_dir = Path(soc_dir) if soc_dir else soc_profiles_dir()
-        self.theme = "light" if str(theme).lower() == "light" else "dark"
-        self.colors = LIGHT_COLORS if self.theme == "light" else COLORS
+        self.user_data_dir = ensure_user_data_dir()
+        initial_theme = theme if theme is not None else self._load_theme_preference()
+        self.theme = "light" if str(initial_theme).lower() == "light" else "dark"
+        self.colors = dict(LIGHT_COLORS if self.theme == "light" else COLORS)
 
         ctk.set_appearance_mode(self.theme)
         ctk.set_default_color_theme("blue")
@@ -301,38 +303,7 @@ class BattLabApp(ctk.CTk):
         self.minsize(1100, 680)
         self.configure(fg_color=self.colors["bg"])
 
-        # Reusable themed widget styles
-        c = self.colors
-        self.btn_primary = dict(fg_color=c["primary"], hover_color=c["primary_hover"],
-                                text_color=c["on_primary"])
-        self.btn_outline = dict(fg_color="transparent", border_width=1, text_color=c["text"],
-                                border_color=c["border"], hover_color=c["panel_alt"])
-        self.btn_neutral = dict(fg_color=c["neutral"], hover_color=c["neutral_hover"],
-                                text_color=c["on_neutral"])
-        self.btn_green = dict(fg_color=c["green"], hover_color=c["green_hover"],
-                              text_color=c["on_green"])
-        self.btn_red = dict(fg_color=c["red"], hover_color=c["red_hover"],
-                            text_color=c["on_red"])
-        self.btn_seg = dict(
-            selected_color=c["seg_selected"], selected_hover_color=c["seg_selected_hover"],
-            unselected_color=c["seg_unselected"], unselected_hover_color=c["seg_unselected_hover"],
-            text_color=c["seg_text"], text_color_disabled=c["muted"],
-        )
-        self.combo_kw = dict(
-            height=26, fg_color=c["panel_alt"], border_color=c["border"],
-            button_color=c["border"], button_hover_color=c["muted"],
-            dropdown_fg_color=c["panel"], dropdown_hover_color=c["panel_alt"],
-            dropdown_text_color=c["text"], text_color=c["text"],
-            text_color_disabled=c["muted"], dropdown_font=ctk.CTkFont(size=12),
-        )
-        self.entry_kw = dict(height=26, fg_color=c["panel_alt"], border_color=c["border"],
-                             text_color=c["text"])
-        self.check_kw = dict(
-            fg_color=c["accent"], hover_color=c["accent"],
-            checkmark_color=("#ffffff" if self.theme == "light" else "#10171d"),
-            border_color=c["muted"], text_color=c["text"],
-        )
-        self.progress_kw = dict(height=8, fg_color=c["border"], progress_color=c["accent"])
+        self._refresh_theme_styles()
 
         # State
         if ppk2 is not None:
@@ -356,7 +327,6 @@ class BattLabApp(ctk.CTk):
         self._after_id = None
         self._status_after_id = None
         self._busy = False
-        self.user_data_dir = ensure_user_data_dir()
         self._optimized_applied = False
         self._active_sel = None
         self._sleep_sel = None
@@ -405,6 +375,127 @@ class BattLabApp(ctk.CTk):
                 except Exception:
                     pass
 
+    def _load_theme_preference(self) -> str:
+        try:
+            data = json.loads((self.user_data_dir / "ui_settings.json").read_text(encoding="utf-8"))
+            return "light" if str(data.get("theme", "dark")).lower() == "light" else "dark"
+        except (OSError, ValueError, TypeError):
+            return "dark"
+
+    def _refresh_theme_styles(self):
+        c = self.colors
+        self.btn_primary = dict(fg_color=c["primary"], hover_color=c["primary_hover"],
+                                text_color=c["on_primary"])
+        self.btn_outline = dict(fg_color="transparent", border_width=1, text_color=c["text"],
+                                border_color=c["border"], hover_color=c["panel_alt"])
+        self.btn_neutral = dict(fg_color=c["neutral"], hover_color=c["neutral_hover"],
+                                text_color=c["on_neutral"])
+        self.btn_green = dict(fg_color=c["green"], hover_color=c["green_hover"],
+                              text_color=c["on_green"])
+        self.btn_red = dict(fg_color=c["red"], hover_color=c["red_hover"],
+                            text_color=c["on_red"])
+        self.btn_seg = dict(
+            selected_color=c["seg_selected"], selected_hover_color=c["seg_selected_hover"],
+            unselected_color=c["seg_unselected"], unselected_hover_color=c["seg_unselected_hover"],
+            text_color=c["seg_text"], text_color_disabled=c["muted"],
+        )
+        self.combo_kw = dict(
+            height=26, fg_color=c["panel_alt"], border_color=c["border"],
+            button_color=c["border"], button_hover_color=c["muted"],
+            dropdown_fg_color=c["panel"], dropdown_hover_color=c["panel_alt"],
+            dropdown_text_color=c["text"], text_color=c["text"],
+            text_color_disabled=c["muted"], dropdown_font=ctk.CTkFont(size=12),
+        )
+        self.entry_kw = dict(height=26, fg_color=c["panel_alt"], border_color=c["border"],
+                             text_color=c["text"])
+        self.check_kw = dict(
+            fg_color=c["accent"], hover_color=c["accent"],
+            checkmark_color=("#ffffff" if self.theme == "light" else "#10171d"),
+            border_color=c["muted"], text_color=c["text"],
+        )
+        self.progress_kw = dict(height=8, fg_color=c["border"], progress_color=c["accent"])
+
+    def _recolor_widget_tree(self, widget, old_colors: dict, new_colors: dict):
+        role_by_option = {
+            "fg_color": ("bg", "panel", "panel_alt", "primary", "neutral", "green", "red",
+                         "accent", "accent2", "warn", "danger", "seg_selected", "seg_unselected",
+                         "toolbar_bg"),
+            "bg_color": ("bg", "panel", "panel_alt", "plot_bg"),
+            "text_color": ("text", "muted", "accent", "accent2", "warn", "danger", "primary",
+                           "on_primary", "on_neutral", "on_green", "on_red", "seg_text", "toolbar_fg"),
+            "text_color_disabled": ("muted",),
+            "border_color": ("border",),
+            "hover_color": ("primary_hover", "panel_alt", "neutral_hover", "green_hover", "red_hover",
+                            "accent", "seg_selected_hover", "seg_unselected_hover", "toolbar_hover"),
+            "button_color": ("border",),
+            "button_hover_color": ("muted",),
+            "dropdown_fg_color": ("panel",),
+            "dropdown_hover_color": ("panel_alt",),
+            "dropdown_text_color": ("text",),
+            "progress_color": ("accent",),
+            "checkmark_color": ("text",),
+            "selected_color": ("seg_selected",),
+            "selected_hover_color": ("seg_selected_hover",),
+            "unselected_color": ("seg_unselected",),
+            "unselected_hover_color": ("seg_unselected_hover",),
+            "placeholder_text_color": ("muted",),
+            "scrollbar_button_color": ("border",),
+            "scrollbar_button_hover_color": ("muted",),
+            "scrollbar_fg_color": ("panel_alt",),
+            "scrollbar_hover_color": ("muted",),
+            "background": ("plot_bg", "bg", "panel", "panel_alt"),
+            "bg": ("plot_bg", "bg", "panel", "panel_alt"),
+            "foreground": ("text", "plot_fg", "muted"),
+            "fg": ("text", "plot_fg", "muted"),
+        }
+        updates = {}
+        for option, roles in role_by_option.items():
+            try:
+                value = widget.cget(option)
+            except Exception:
+                continue
+            if isinstance(value, str):
+                for role in roles:
+                    if value == old_colors.get(role) and role in new_colors:
+                        updates[option] = new_colors[role]
+                        break
+        if updates:
+            try:
+                widget.configure(**updates)
+            except Exception:
+                pass
+        try:
+            children = widget.winfo_children()
+        except Exception:
+            children = []
+        for child in children:
+            self._recolor_widget_tree(child, old_colors, new_colors)
+
+    def _set_theme(self, theme: str):
+        new_theme = "light" if str(theme).lower() == "light" else "dark"
+        if new_theme == self.theme:
+            return
+        old_colors = dict(self.colors)
+        new_palette = LIGHT_COLORS if new_theme == "light" else COLORS
+        self.theme = new_theme
+        self.colors.clear()
+        self.colors.update(new_palette)
+        ctk.set_appearance_mode(new_theme)
+        self._refresh_theme_styles()
+        self.configure(fg_color=self.colors["bg"])
+        self._recolor_widget_tree(self, old_colors, self.colors)
+        MplPlot.apply_theme_to_all(old_colors, self.colors)
+        if hasattr(self, "appearance_var"):
+            self.appearance_var.set(STR["theme_light"] if new_theme == "light" else STR["theme_dark"])
+        try:
+            (self.user_data_dir / "ui_settings.json").write_text(
+                json.dumps({"theme": new_theme}, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
+    def _on_theme_select(self, value):
+        self._set_theme("light" if str(value) == STR["theme_light"] else "dark")
+
     # ---------------- UI -----------------
     def _build_ui(self):
         self._f_label = ctk.CTkFont(size=12)
@@ -452,6 +543,13 @@ class BattLabApp(ctk.CTk):
         self.help_button = ctk.CTkButton(top, text=STR["help"], width=72, height=26,
                                          command=self._show_help, **self.btn_outline)
         self.help_button.pack(side="right", padx=(0, 2))
+        self.appearance_var = ctk.StringVar(
+            value=STR["theme_light"] if self.theme == "light" else STR["theme_dark"])
+        self.appearance_switch = ctk.CTkSegmentedButton(
+            top, values=[STR["theme_dark"], STR["theme_light"]],
+            variable=self.appearance_var, width=130, height=26,
+            command=self._on_theme_select, font=ctk.CTkFont(size=11), **self.btn_seg)
+        self.appearance_switch.pack(side="right", padx=(0, 8))
 
         # Bottom status bar: packed BEFORE the expanding main area so it always
         # keeps its 28 px (otherwise at 1366x768 it gets pushed out of the window).

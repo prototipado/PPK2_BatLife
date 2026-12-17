@@ -1,11 +1,13 @@
 """Matplotlib embedding helpers styled for dark/light themes."""
 from __future__ import annotations
 
+import weakref
 from typing import Callable, Optional, Tuple
 
 import numpy as np
 import customtkinter as ctk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 from matplotlib.widgets import RectangleSelector
 
@@ -60,6 +62,8 @@ class MplPlot:
     it visually and calls the native toolbar methods.
     """
 
+    _instances = weakref.WeakSet()
+
     def __init__(self, master, title: str = "", xlabel: str = "", ylabel: str = "",
                  colors: dict = COLORS, figsize=(6, 3.2), dpi=100,
                  show_toolbar: bool = True, save_name: str = "grafico"):
@@ -84,6 +88,75 @@ class MplPlot:
         self._selector: Optional[RectangleSelector] = None
         self._on_select: Optional[Callable[[float, float, float, float], None]] = None
         self._sel_text = None
+        self._instances.add(self)
+
+    @classmethod
+    def apply_theme_to_all(cls, old_colors: dict, new_colors: dict):
+        """Retint live plots without discarding their data."""
+        color_map = {old_colors[key]: new_colors[key]
+                     for key in old_colors.keys() & new_colors.keys()
+                     if old_colors[key] != new_colors[key]}
+        for plot in list(cls._instances):
+            plot._apply_theme(old_colors, new_colors, color_map)
+
+    def _apply_theme(self, old_colors: dict, new_colors: dict, color_map: dict):
+        self.colors = new_colors
+
+        def map_color(value, fallback=None):
+            try:
+                value = to_hex(value, keep_alpha=False)
+            except (TypeError, ValueError):
+                value = str(value).lower()
+            return color_map.get(value, fallback)
+
+        self.fig.patch.set_facecolor(new_colors["plot_bg"])
+        for ax in self.fig.axes:
+            ax.set_facecolor(new_colors["plot_bg"])
+            for spine in ax.spines.values():
+                spine.set_color(map_color(spine.get_edgecolor(), new_colors["grid"]))
+            ax.tick_params(axis="both", colors=new_colors["plot_fg"], labelsize=8)
+            for axis in (ax.xaxis, ax.yaxis):
+                axis.label.set_color(map_color(axis.label.get_color(), new_colors["plot_fg"]))
+            ax.title.set_color(map_color(ax.title.get_color(), new_colors["plot_fg"]))
+            ax.grid(True, color=new_colors["grid"], linewidth=0.6, alpha=0.6)
+            for line in ax.lines:
+                replacement = map_color(line.get_color())
+                if replacement:
+                    line.set_color(replacement)
+            for collection in ax.collections:
+                faces = collection.get_facecolors()
+                if len(faces):
+                    collection.set_facecolors([
+                        map_color(face, to_hex(face, keep_alpha=True)) for face in faces
+                    ])
+                edges = collection.get_edgecolors()
+                if len(edges):
+                    collection.set_edgecolors([
+                        map_color(edge, to_hex(edge, keep_alpha=True)) for edge in edges
+                    ])
+            for text in ax.texts:
+                replacement = map_color(text.get_color())
+                if replacement:
+                    text.set_color(replacement)
+            legend = ax.get_legend()
+            if legend is not None:
+                legend.get_frame().set_facecolor(new_colors["panel"])
+                legend.get_frame().set_edgecolor(new_colors["grid"])
+                for text in legend.get_texts():
+                    text.set_color(new_colors["plot_fg"])
+                handles = getattr(legend, "legend_handles", getattr(legend, "legendHandles", []))
+                for handle in handles:
+                    getter = getattr(handle, "get_color", None)
+                    setter = getattr(handle, "set_color", None)
+                    if callable(getter) and callable(setter):
+                        replacement = map_color(getter())
+                        if replacement:
+                            setter(replacement)
+        try:
+            self.widget.configure(bg=new_colors["plot_bg"])
+        except Exception:
+            pass
+        self.draw()
 
     # ---------------- custom toolbar ----------------
     def _build_ctk_toolbar(self, master):
