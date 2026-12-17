@@ -1,5 +1,6 @@
 ﻿# -*- mode: python ; coding: utf-8 -*-
 import os
+import sys
 from PyInstaller.utils.hooks import collect_all
 
 # Collect customtkinter package data/binaries (themes, assets)
@@ -12,6 +13,7 @@ hiddenimports = []
 hiddenimports += ctk_hiddenimports
 hiddenimports += mpl_hiddenimports
 hiddenimports += [
+    '_tkinter',
     'ppk2_api',
     'ppk2_api.ppk2_api',
     'serial',
@@ -24,6 +26,20 @@ hiddenimports += [
     'PIL._tkinter_finder',
 ]
 
+# This Windows Python installation has Tcl/Tk scripts but its Tcl library
+# probe cannot resolve the library path. Keep tkinter discoverable and bundle
+# the scripts directly so the frozen GUI remains self-contained.
+_tcl_root = os.path.join(sys.base_prefix, 'tcl')
+_tk_datas = []
+for _dirname, _target in [('tcl8.6', '_tcl_data'), ('tk8.6', '_tk_data')]:
+    _source = os.path.join(_tcl_root, _dirname)
+    if os.path.isdir(_source):
+        for _root, _dirs, _files in os.walk(_source):
+            _relative = os.path.relpath(_root, _source)
+            _destination = _target if _relative == '.' else os.path.join(_target, _relative)
+            for _name in _files:
+                _tk_datas.append((os.path.join(_root, _name), _destination))
+
 # Optional icon (place a .ico named BattLab-PPK2.ico next to this spec)
 _icon = 'BattLab-PPK2.ico' if os.path.exists('BattLab-PPK2.ico') else None
 
@@ -31,9 +47,9 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=ctk_binaries + mpl_binaries,
-    datas=ctk_datas + mpl_datas,
+    datas=ctk_datas + mpl_datas + _tk_datas,
     hiddenimports=hiddenimports,
-    hookspath=[],
+    hookspath=['pyinstaller_hooks'],
     hooksconfig={},
     runtime_hooks=[],
     excludes=[

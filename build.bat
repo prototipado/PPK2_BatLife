@@ -10,7 +10,21 @@ cd /d "%~dp0"
 
 set "APP_NAME=BattLab-PPK2"
 set "VENV_DIR=.venv-build-312"
-set "DIST_DIR=dist\%APP_NAME%"
+set "DIST_ROOT=dist"
+set "BUILD_ROOT=build"
+if /I "%~1"=="--diagnostic" (
+  set "DIST_ROOT=dist-diagnostic"
+  set "BUILD_ROOT=build-diagnostic"
+)
+if /I "%~1"=="--terminal" (
+  set "DIST_ROOT=dist-terminal"
+  set "BUILD_ROOT=build-terminal"
+)
+if /I "%~1"=="--output" if not "%~2"=="" (
+  set "DIST_ROOT=dist-%~2"
+  set "BUILD_ROOT=build-%~2"
+)
+set "DIST_DIR=%DIST_ROOT%\%APP_NAME%"
 set "BUILD_LOG=%TEMP%\battlab_ppk2_build.log"
 
 echo.
@@ -97,26 +111,27 @@ echo   PyInstaller %PYIVER% ready.
 
 echo.
 echo [4/7] Cleaning previous build...
-if exist build (
-  attrib -R "build\*" /S /D >nul 2>nul
-  rmdir /s /q build
+if exist "%BUILD_ROOT%" (
+  attrib -R "%BUILD_ROOT%\*" /S /D >nul 2>nul
+  rmdir /s /q "%BUILD_ROOT%"
 )
-if exist dist (
-  attrib -R "dist\*" /S /D >nul 2>nul
-  rmdir /s /q dist
+if exist "%DIST_ROOT%" (
+  attrib -R "%DIST_ROOT%\*" /S /D >nul 2>nul
+  rmdir /s /q "%DIST_ROOT%"
 )
-if exist build (
+if exist "%BUILD_ROOT%" (
   echo ERROR: Could not clean the previous build directory.
   exit /b 1
 )
-if exist dist (
+if exist "%DIST_ROOT%" (
   echo ERROR: Could not clean the previous dist directory.
   exit /b 1
 )
 
 echo.
 echo [5/7] Building with PyInstaller (onedir, windowed)...
-"%VPY%" -m PyInstaller "BattLab-PPK2.spec" --noconfirm --clean >>"%BUILD_LOG%" 2>&1
+"%VPY%" -m PyInstaller "BattLab-PPK2.spec" --noconfirm --clean ^
+  --distpath "%DIST_ROOT%" --workpath "%BUILD_ROOT%" >>"%BUILD_LOG%" 2>&1
 if errorlevel 1 (
   echo ERROR: PyInstaller build failed. Last lines:
   echo -------------------------------------------------
@@ -144,7 +159,7 @@ if not exist "%DIST_DIR%\SOC_profiles\LiIon.csv" (
 
 echo.
 echo [7/7] Smoke test (frozen exe, --mock --smoke-test)...
-set "SMOKE_DIR=%TEMP%\BattLab-PPK2-smoke"
+set "SMOKE_DIR=%CD%\%BUILD_ROOT%\smoke"
 if exist "%SMOKE_DIR%" rmdir /s /q "%SMOKE_DIR%"
 mkdir "%SMOKE_DIR%"
 xcopy /E /I /Y "%DIST_DIR%" "%SMOKE_DIR%\%APP_NAME%" >nul
@@ -166,14 +181,14 @@ rem Read version from core/version.py
 "%VPY%" -c "from core.version import __version__; print(__version__)" > "%TEMP%\bppk2_ver.txt"
 set /p APPVER=<"%TEMP%\bppk2_ver.txt"
 set "ZIPNAME=%APP_NAME%-v%APPVER%-win64.zip"
-if exist "dist\%ZIPNAME%" (
-  attrib -R "dist\%ZIPNAME%" >nul 2>nul
-  del /q "dist\%ZIPNAME%"
+if exist "%DIST_ROOT%\%ZIPNAME%" (
+  attrib -R "%DIST_ROOT%\%ZIPNAME%" >nul 2>nul
+  del /q "%DIST_ROOT%\%ZIPNAME%"
 )
 
 echo.
-echo Creating dist\%ZIPNAME% ...
-powershell -NoProfile -Command "Compress-Archive -Path 'dist\%APP_NAME%\*' -DestinationPath 'dist\%ZIPNAME%' -Force"
+echo Creating %DIST_ROOT%\%ZIPNAME% ...
+powershell -NoProfile -Command "Compress-Archive -Path '%DIST_DIR%\*' -DestinationPath '%DIST_ROOT%\%ZIPNAME%' -Force"
 if errorlevel 1 (
   echo ERROR: Could not create zip.
   exit /b 1
@@ -185,7 +200,7 @@ echo BUILD OK
 echo   Python:      %PYVER%
 echo   PyInstaller: %PYIVER%
 echo   Output dir:  %DIST_DIR%\
-echo   Zip:         dist\%ZIPNAME%
+echo   Zip:         %DIST_ROOT%\%ZIPNAME%
 echo   Smoke test:  PASS (from %SMOKE_DIR%\%APP_NAME%)
 echo ==========================================================
 echo.
