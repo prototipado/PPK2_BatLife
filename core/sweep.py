@@ -25,7 +25,8 @@ import bisect
 import csv
 import json
 import math
-from dataclasses import asdict, dataclass, field
+import time
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
@@ -94,7 +95,6 @@ def load_sweep_profile(path: str | Path) -> Tuple[SocProfile, List[str]]:
                     esr = float(row[2])
                 except (TypeError, ValueError):
                     esr = 0.0
-            points.append(type(profile.points[0]) if profile.points else None) if False else None
             from .battery import SocPoint
             points.append(SocPoint(soc_percent=soc, ocv_v=ocv, esr_ohm=esr))
     if not points:
@@ -204,7 +204,7 @@ def select_soc_points(
         else:
             n_low = max(2, int(round(count * 0.6)))
             n_high = count - n_low
-            boundary = floor + 0.7 * span
+            boundary = floor + 0.3 * span
             low = [floor + (boundary - floor) * k / (n_low - 1) for k in range(n_low)]
             high = [boundary + (start - boundary) * k / n_high for k in range(1, n_high + 1)]
             raw = low + high
@@ -301,6 +301,7 @@ class SweepConfig:
     ramp_end_v: float = 3.2
     ramp_speed_mv_s: float = 25.0
     ramp_max_step_mv: float = DEFAULT_MAX_STEP_MV
+    ramp_active_period_s: float = 1.0
     ramp_restart_each_step: bool = False  # fallback for device-specific safety
     cycle_threshold_ma: float = 1.0
     # Brownout discovery
@@ -394,6 +395,43 @@ class SweepResult:
         return data
 
 
+def sweep_result_from_dict(data: Dict[str, Any]) -> SweepResult:
+    """Rebuild a :class:`SweepResult` from ``to_dict()``/saved JSON."""
+    raw_cfg = dict(data.get("config") or {})
+    cfg_fields = {f.name for f in fields(SweepConfig)}
+    config = SweepConfig(**{k: v for k, v in raw_cfg.items() if k in cfg_fields})
+    raw_cut = dict(data.get("cutoff") or {})
+    cut_fields = {f.name for f in fields(CutoffInfo)}
+    cutoff = CutoffInfo(**{k: v for k, v in raw_cut.items() if k in cut_fields})
+
+    pt_fields = {f.name for f in fields(SweepPoint)}
+    points = []
+    for raw in data.get("points") or []:
+        values = {k: v for k, v in raw.items() if k in pt_fields}
+        values["anomalies"] = list(values.get("anomalies") or [])
+        points.append(SweepPoint(**values))
+
+    anomalies = [Anomaly(**{k: a[k] for k in ("kind", "cycle_index", "voltage_mv", "detail")
+                            if k in a})
+                 for a in (data.get("anomalies") or [])]
+    return SweepResult(
+        mode=str(data.get("mode", config.mode)),
+        points=points,
+        warnings=list(data.get("warnings") or []),
+        life_hours=float(data.get("life_hours", 0.0)),
+        life_days=float(data.get("life_days", 0.0)),
+        simple_life_hours=float(data.get("simple_life_hours", 0.0)),
+        simple_life_days=float(data.get("simple_life_days", 0.0)),
+        difference_percent=float(data.get("difference_percent", 0.0)),
+        effective_capacity_mah=float(data.get("effective_capacity_mah", 0.0)),
+        i_ref_ma=float(data.get("i_ref_ma", 0.0)),
+        cutoff=cutoff,
+        config=config,
+        profile_name=str(data.get("profile_name", "")),
+        anomalies=anomalies,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Sampling helpers
 # ---------------------------------------------------------------------------
@@ -449,11 +487,12 @@ def measure_settle_time(
         if t > limit:
             break
         start = t - float(window_s)
-        window = [i for tt, i in pts[:k + 1] if tt >= start]
-        if len(window) < 3:
+        window = [(tt, i) for tt, i in pts[:k + 1] if tt >= start]
+        if len(window) < 3 or window[-1][0] - window[0][0] < 0.9 * float(window_s):
             continue
-        mean = sum(window) / len(window)
-        spread = max(window) - min(window)
+        values = [i for _tt, i in window]
+        mean = sum(values) / len(values)
+        spread = max(values) - min(values)
         if mean > 0 and spread <= float(tolerance) * mean:
             return max(0.0, t)
     return limit
@@ -485,7 +524,7 @@ def integrate_points(
         if deduped and abs(p.soc_percent - deduped[-1].soc_percent) < 1e-6:
             continue
         deduped.append(p)
-    if len(deduped) > len(usable):
+    if len(deduped) != len(usable):
         warnings.append("Se eliminaron puntos SOC duplicados.")
 
     total = 0.0
@@ -564,6 +603,19 @@ def _finalize_result(
 # Controller: stepped / fast
 # ---------------------------------------------------------------------------
 
+def _begin_session(device: SweepDevice) -> None:
+    """Open one continuous measurement session when the adapter supports it."""
+    begin = getattr(device, "begin_session", None)
+    if callable(begin):
+        begin()
+
+
+def _end_session(device: SweepDevice) -> None:
+    end = getattr(device, "end_session", None)
+    if callable(end):
+        end()
+
+
 def estimate_sweep_seconds(config: SweepConfig, num_points: Optional[int] = None) -> float:
     """Wall-clock estimate (never includes the real DUT sleep period)."""
     count = int(num_points if num_points is not None else config.num_points)
@@ -605,73 +657,77 @@ def run_sweep(
     if cutoff.warning:
         warnings.append(cutoff.warning)
 
-    # Initial active capture -> I_ref.
-    device.set_voltage_mv(int(config.initial_voltage_mv))
-    device.settle(0.2)
-    initial = device.capture_samples(config.active_capture_s, config.transient_discard_s)
-    i_ref = reference_current(initial, config.drop_criterion)
-    if i_ref <= 0:
-        warnings.append("I_ref ≤ 0: se usa 0 para el cálculo de caída por ESR.")
+    _begin_session(device)
+    try:
+        # Initial active capture -> I_ref.
+        device.set_voltage_mv(int(config.initial_voltage_mv))
+        device.settle(0.2)
+        initial = device.capture_samples(config.active_capture_s, config.transient_discard_s)
+        i_ref = reference_current(initial, config.drop_criterion)
+        if i_ref <= 0:
+            warnings.append("I_ref ≤ 0: se usa 0 para el cálculo de caída por ESR.")
 
-    total_estimate = estimate_sweep_seconds(config, len(soc_values))
-    started = __import__("time").monotonic()
-    points: List[SweepPoint] = []
-    emit({"type": "start", "total_points": len(soc_values),
-          "estimated_s": total_estimate, "i_ref_ma": i_ref})
+        total_estimate = estimate_sweep_seconds(config, len(soc_values))
+        started = time.monotonic()
+        points: List[SweepPoint] = []
+        emit({"type": "start", "total_points": len(soc_values),
+              "estimated_s": total_estimate, "i_ref_ma": i_ref})
 
-    for index, soc in enumerate(soc_values):
-        check_cancel()
-        mv, ocv, esr = voltage_mv_for_soc(
-            profile, soc, i_ref, config.cells_series, config.cells_parallel,
-            use_esr, config.vmin_mv, config.vmax_mv)
-        if mv is None:
-            warnings.append(
-                f"SOC {soc:.1f} %: V calculado fuera de {config.vmin_mv}-{config.vmax_mv} mV; punto omitido.")
-            emit({"type": "point_skipped", "index": index, "soc": soc,
-                  "reason": "voltaje fuera de rango"})
-            continue
+        for index, soc in enumerate(soc_values):
+            check_cancel()
+            mv, ocv, esr = voltage_mv_for_soc(
+                profile, soc, i_ref, config.cells_series, config.cells_parallel,
+                use_esr, config.vmin_mv, config.vmax_mv)
+            if mv is None:
+                warnings.append(
+                    f"SOC {soc:.1f} %: V calculado fuera de {config.vmin_mv}-{config.vmax_mv} mV; punto omitido.")
+                emit({"type": "point_skipped", "index": index, "soc": soc,
+                      "reason": "voltaje fuera de rango"})
+                continue
 
-        device.set_voltage_mv(mv)
-        if config.settle_auto and hasattr(device, "measure_settle"):
-            settle_used = float(device.measure_settle(  # type: ignore[attr-defined]
-                mv, config.settle_max_s, config.settle_tolerance, config.settle_window_s))
-            settle_used = min(config.settle_max_s, max(0.0, settle_used))
-            emit({"type": "settle", "index": index, "settle_s": settle_used})
-            device.settle(settle_used)
-        else:
-            device.settle(config.settle_s)
+            device.set_voltage_mv(mv)
+            if config.settle_auto and hasattr(device, "measure_settle"):
+                settle_used = float(device.measure_settle(  # type: ignore[attr-defined]
+                    mv, config.settle_max_s, config.settle_tolerance, config.settle_window_s))
+                settle_used = min(config.settle_max_s, max(0.0, settle_used))
+                emit({"type": "settle", "index": index, "settle_s": settle_used})
+                device.settle(settle_used)
+            else:
+                device.settle(config.settle_s)
 
-        check_cancel()
-        active = device.capture_samples(config.active_capture_s, config.transient_discard_s)
-        i_active = reference_current(active, config.drop_criterion) if use_esr else sample_average(active)
-        sleep = device.capture_samples(config.effective_sleep_capture_s(),
-                                       config.transient_discard_s)
-        i_sleep = sample_average(sleep)
-        i_avg = average_current_ma(i_active, config.active_capture_s,
-                                   i_sleep, config.real_sleep_period_s)
-        if i_avg <= 0:
-            warnings.append(f"SOC {soc:.1f} %: I_prom ≤ 0; punto descartado.")
-            emit({"type": "point_skipped", "index": index, "soc": soc,
-                  "voltage_mv": mv, "reason": "corriente no positiva"})
-            continue
+            check_cancel()
+            active = device.capture_samples(config.active_capture_s, config.transient_discard_s)
+            i_active = reference_current(active, config.drop_criterion) if use_esr else sample_average(active)
+            sleep = device.capture_samples(config.effective_sleep_capture_s(),
+                                           config.transient_discard_s)
+            i_sleep = sample_average(sleep)
+            i_avg = average_current_ma(i_active, config.active_capture_s,
+                                       i_sleep, config.real_sleep_period_s)
+            if i_avg <= 0:
+                warnings.append(f"SOC {soc:.1f} %: I_prom ≤ 0; punto descartado.")
+                emit({"type": "point_skipped", "index": index, "soc": soc,
+                      "voltage_mv": mv, "reason": "corriente no positiva"})
+                continue
 
-        point = SweepPoint(
-            soc_percent=float(soc),
-            voltage_mv=int(mv),
-            ocv_v=float(ocv),
-            esr_ohm=float(esr),
-            i_active_ma=float(i_active),
-            i_sleep_ma=float(i_sleep),
-            i_avg_ma=float(i_avg),
-            active_duration_s=float(config.active_capture_s),
-            sleep_duration_s=float(config.real_sleep_period_s),
-        )
-        points.append(point)
-        elapsed = __import__("time").monotonic() - started
-        emit({"type": "point", "index": index, "total": len(soc_values),
-              "soc": soc, "voltage_mv": mv, "i_avg_ma": i_avg,
-              "elapsed_s": elapsed,
-              "remaining_s": max(0.0, total_estimate - elapsed)})
+            point = SweepPoint(
+                soc_percent=float(soc),
+                voltage_mv=int(mv),
+                ocv_v=float(ocv),
+                esr_ohm=float(esr),
+                i_active_ma=float(i_active),
+                i_sleep_ma=float(i_sleep),
+                i_avg_ma=float(i_avg),
+                active_duration_s=float(config.active_capture_s),
+                sleep_duration_s=float(config.real_sleep_period_s),
+            )
+            points.append(point)
+            elapsed = time.monotonic() - started
+            emit({"type": "point", "index": index, "total": len(soc_values),
+                  "soc": soc, "voltage_mv": mv, "i_avg_ma": i_avg,
+                  "elapsed_s": elapsed,
+                  "remaining_s": max(0.0, total_estimate - elapsed)})
+    finally:
+        _end_session(device)
 
     result = _finalize_result(config, profile, points, warnings, i_ref, cutoff)
     emit({"type": "done", "result": result})
@@ -707,6 +763,111 @@ def estimate_ramp_seconds(
     return moving + steps * (float(settle_s) + 0.05)
 
 
+def run_ramp(
+    config: SweepConfig,
+    profile: SocProfile,
+    device: SweepDevice,
+    cancel: Optional[Callable[[], bool]] = None,
+    progress: Optional[Callable[[Dict[str, Any]], None]] = None,
+) -> SweepResult:
+    """Change voltage continuously (or in micro-steps) and analyze the trace.
+
+    ``set_source_voltage()`` in ppk2-api 0.9.2 is safe while measuring, so the
+    default keeps the measurement running.  Micro-step mode optionally calls
+    ``device.restart_measure()`` for devices that need stop/restart.
+    """
+    def check_cancel():
+        if cancel is not None and cancel():
+            raise SweepCancelled("Rampa cancelada por el usuario.")
+
+    def emit(payload: Dict[str, Any]):
+        if progress is not None:
+            progress(payload)
+
+    if not profile.points:
+        raise ValueError("El perfil SOC está vacío.")
+    warnings: List[str] = []
+    start_mv = int(round(float(config.ramp_start_v) * 1000.0))
+    end_mv = int(round(float(config.ramp_end_v) * 1000.0))
+    for label, value in (("inicio", start_mv), ("fin", end_mv)):
+        if value < config.vmin_mv or value > config.vmax_mv:
+            clamped = max(config.vmin_mv, min(config.vmax_mv, value))
+            warnings.append(
+                f"V de {label} fuera de rango ({value} mV); se usa {clamped} mV.")
+            if label == "inicio":
+                start_mv = clamped
+            else:
+                end_mv = clamped
+
+    speed = abs(float(config.ramp_speed_mv_s))
+    if speed <= 0:
+        raise ValueError("La velocidad de rampa debe ser mayor que cero.")
+    recommended = recommended_max_speed_mv_s(
+        config.ramp_active_period_s, config.ramp_max_step_mv)
+    if speed > recommended and math.isfinite(recommended):
+        warnings.append(
+            f"Velocidad {speed:.1f} mV/s por encima del máximo recomendado "
+            f"({recommended:.1f} mV/s) para un paso de {config.ramp_max_step_mv:g} mV "
+            f"por evento activo.")
+
+    max_step = max(1.0, float(config.ramp_max_step_mv))
+    # One chunk never advances more than half a maximum step.
+    dt = min(0.05, max(0.005, max_step / speed * 0.5))
+    delta = float(end_mv - start_mv)
+    total_estimate = estimate_ramp_seconds(
+        start_mv, end_mv, speed, config.ramp_restart_each_step,
+        max_step, config.settle_s)
+    direction = 1.0 if delta >= 0 else -1.0
+    span = abs(delta)
+
+    _begin_session(device)
+    trace: List[Tuple[float, float, float, float]] = []
+    try:
+        device.set_voltage_mv(start_mv)
+        device.settle(0.2)
+        initial = device.capture_samples(config.active_capture_s, config.transient_discard_s)
+        i_ref = reference_current(initial, config.drop_criterion)
+        if i_ref <= 0:
+            warnings.append("I_ref ≤ 0: se usa 0 para el cálculo de caída por ESR.")
+        emit({"type": "start", "mode": "ramp", "estimated_s": total_estimate,
+              "i_ref_ma": i_ref, "speed_mv_s": speed,
+              "recommended_mv_s": recommended,
+              "warnings": list(warnings)})
+
+        started = time.monotonic()
+        current_mv = start_mv
+        max_chunks = max(100, int(span / max(1e-9, speed * dt)) + 100)
+        for _ in range(max_chunks):
+            check_cancel()
+            elapsed = time.monotonic() - started
+            target_mv = int(round(start_mv + direction * speed * elapsed))
+            target_mv = max(min(start_mv, end_mv), min(max(start_mv, end_mv), target_mv))
+            if target_mv != current_mv:
+                if config.ramp_restart_each_step and hasattr(device, "restart_measure"):
+                    device.restart_measure()  # type: ignore[attr-defined]
+                    device.settle(config.settle_s)
+                current_mv = target_mv
+                device.set_voltage_mv(current_mv)
+            samples = device.capture_samples(dt, 0.0)
+            trace.append((time.monotonic() - started, float(current_mv),
+                          sample_average(samples), sample_peak(samples)))
+            done_mv = abs(current_mv - start_mv)
+            pct = 100.0 * done_mv / span if span > 0 else 100.0
+            emit({"type": "ramp_progress", "percent": min(100.0, pct),
+                  "elapsed_s": elapsed,
+                  "remaining_s": max(0.0, total_estimate - elapsed),
+                  "voltage_mv": current_mv, "current_ma": trace[-1][2]})
+            if span == 0 or done_mv >= span:
+                break
+    finally:
+        _end_session(device)
+
+    result = analyze_ramp(trace, config, profile, i_ref)
+    result.warnings = list(dict.fromkeys(warnings + result.warnings))
+    emit({"type": "done", "result": result})
+    return result
+
+
 def _mean(values: Sequence[float]) -> float:
     vals = _finite_values(values)
     return sum(vals) / len(vals) if vals else 0.0
@@ -722,7 +883,10 @@ def segment_cycles(
     runs from one active event to the next, so it contains its following sleep
     period; the last cycle ends at the end of the trace.
     """
-    data = [(float(t), float(v), float(i)) for t, v, i in trace]
+    # A 4th value, when present, is the peak current of the sampling window;
+    # it preserves real event peaks without inflating the averaged I_active.
+    data = [(float(row[0]), float(row[1]), float(row[2]),
+             float(row[3]) if len(row) > 3 else float(row[2])) for row in trace]
     data.sort(key=lambda row: row[0])
     if not data:
         return []
@@ -755,7 +919,7 @@ def segment_cycles(
             continue
         i_active = _mean([row[2] for row in active])
         i_sleep = _mean([row[2] for row in sleep])
-        peak = max((row[2] for row in active), default=0.0)
+        peak = max((row[3] for row in active), default=0.0)
         cycles.append(Cycle(
             index=idx,
             start_s=data[r][0],
@@ -784,10 +948,17 @@ def detect_anomalies(
 ) -> List[Anomaly]:
     """Flag brownout-like restarts, shape changes and sleep-level changes."""
     out: List[Anomaly] = []
+    gaps = [b.start_s - a.start_s for a, b in zip(cycles, cycles[1:]) if b.start_s > a.start_s]
+    typical_gap = min(gaps) if gaps else 0.0
     for idx, cycle in enumerate(cycles):
         if idx == 0:
             continue
         prev = cycles[idx - 1]
+        if (typical_gap > 0 and cycle.start_s - prev.start_s > typical_gap * 1.8
+                and max(cycle.sleep_duration_s, prev.sleep_duration_s) > typical_gap * 1.2):
+            out.append(Anomaly("restart", idx, cycle.avg_voltage_mv,
+                               "evento activo ausente (posible reinicio)"))
+            continue
         if cycle.peak_ma <= restart_floor_ma and prev.peak_ma > restart_floor_ma:
             out.append(Anomaly("restart", idx, cycle.avg_voltage_mv,
                                "caída brusca de corriente a ~0"))

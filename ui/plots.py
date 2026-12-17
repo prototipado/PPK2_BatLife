@@ -185,6 +185,12 @@ class MplPlot:
         color = color or self.colors["accent"]
         self.ax.plot(x, y, color=color, linewidth=linewidth, label=label)
 
+    def plot_points(self, x, y, color=None, marker="o", size=26, label=None):
+        """Scatter one or many points (used for sweep anomalies)."""
+        color = color or self.colors["danger"]
+        self.ax.scatter(x, y, s=size, color=color, marker=marker,
+                        label=label, zorder=5)
+
     def plot_marker(self, x, y, color=None, marker="o", size=30):
         color = color or self.colors["danger"]
         self.ax.scatter([x], [y], color=color, s=size, zorder=5)

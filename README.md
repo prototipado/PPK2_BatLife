@@ -15,6 +15,7 @@ Está basada en **BattLab-One de Bluebird Labs (MIT)**: conserva la lógica de p
 - Permite ajustar un escenario *what-if* (columna **Optimizado**) sin volver a medir.
 - Permite seleccionar un rango en el gráfico (arrastrando) para enviar promedio/duración al escenario optimizado.
 - Guarda/abre perfiles (JSON), exporta CSV de capturas y compara dos perfiles.
+- Incluye un **Barrido de descarga** que fija voltajes en el PPK2, mide I(V) y integra la vida total; con modos **Escalonado**, **Rápido** y **Rampa comprimida**.
 
 ## Lógica de batería (replicada del BattLab-One original)
 
@@ -37,6 +38,50 @@ Ejemplo de validación (Li-Ion, 1 celda, 2600 mAh, corte 3.2 V):
 - 77.11 mA × 4.944 s activo + 0.11 mA × 60 s sleep → I_prom ≈ **5.97 mA** → vida ≈ **417.86 h** (≈ **17.41 días**)
 
 Esto está cubierto por tests en `tests/test_battery.py`.
+
+## Barrido de descarga
+
+El panel **5. Barrido de descarga** trabaja en un hilo aparte, con cancelación segura y restauración del voltaje/estado de salida al cancelar, fallar o desconectar. Antes de empezar muestra el aviso:
+
+> El barrido fija voltajes durante varios minutos; verifica que tu DUT soporta ese rango.
+
+En el modo **Rápido** se muestran además:
+
+> Este modo acelera la dependencia con el voltaje. No reproduce efectos que dependen del tiempo real (temperatura, recuperación de la batería, desgaste de memoria, deriva del reloj).
+
+### Cómo se construye
+
+1. Se captura una corriente inicial `I_ref`.
+2. Se seleccionan puntos desde 100 % hasta el SOC de corte (uniformes o concentrados en el último 30 %).
+3. Para cada punto se calcula
+   `V_i = n_serie · (OCV(SOC_i) − I_ref · ESR(SOC_i) / n_paralelo)`.
+   Los voltajes fuera de 800–5000 mV se omiten y se avisa. ESR ausente/cero se trata como 0 con aviso.
+4. Se fija el voltaje, se estabiliza y se descarta el transitorio antes de capturar activo + sleep.
+5. `I_prom` usa la fórmula ponderada existente con el **período real de sleep** (se introduce analíticamente; no se espera ese tiempo).
+6. Se integra por tramos: `ΔQ_i = C_nominal · n_paralelo · (SOC_i − SOC_{i+1}) / 100`, `t_i = ΔQ_i / I_prom_medio_i` (promedio de extremos) y `vida_total = Σ t_i`.
+7. Se muestra también el método simple de un solo punto y la diferencia porcentual.
+
+La estabilización automática declara el voltaje asentado cuando la variación es < 2 % durante 1 s, con tope configurable (por defecto 2 s si no se mide).
+
+### Modos
+
+- **Escalonado:** recorre todos los puntos SOC/OCV/ESR.
+- **Rápido:** muestras cortas (sleep de captura ~3 s) pero calcula con el período real; muestra tiempo estimado antes de empezar y restante durante el barrido.
+- **Rampa comprimida:** barre `V_inicio → V_fin` a una velocidad mV/s (con micro-pasos opcionales con stop/restart). Guarda voltaje medio, I promedio, pico y duración de cada ciclo activo+sleep, construye la curva I vs V y marca anomalías: reinicios (caída a ~0 y reaparición del patrón de arranque), cambios de forma del evento y cambios de nivel en sleep. Avisa si la velocidad supera `(paso máximo por evento activo, 25 mV por defecto) / (período del evento activo)`.
+
+La ventana de resultados muestra el gráfico **I promedio vs V** con anomalías marcadas, **vida acumulada vs SOC**, tabla SOC/V/I_prom/tiempo, vida en horas y días, método simple, diferencia y un botón para enviar el resultado a la columna **Optimizado**. El barrido se puede guardar en JSON/CSV, cargar en la app y comparar en **Comparar perfiles**.
+
+### Brownout opcional
+
+**Buscar brownout** baja el voltaje en pasos configurables (50 mV y 3 s por defecto) con un umbral relativo de caída configurable, e informa del último voltaje estable. Antes de ejecutarlo pide confirmación con el aviso exacto:
+
+> Llevar el DUT a brownout puede corromper memoria no volátil si escribe en ese momento
+
+El resultado se puede enviar a **Corte DUT (V)**. La **Parada de emergencia** restaura el voltaje inicial de inmediato.
+
+### Nota sobre `set_source_voltage()`
+
+En `ppk2-api 0.9.2`, `PPK2_API.set_source_voltage(mV)` solo escribe `REGULATOR_SET (0x0d)` y actualiza `current_vdd`; **no detiene ni comprueba** `AVERAGE_START/AVERAGE_STOP`. Por eso los cambios de voltaje con medición en curso son posibles: la app mantiene una sesión continua y descarta el transitorio tras cada cambio. El modo de micro-pasos con stop/restart queda como opción de seguridad para dispositivos que lo requieran.
 
 ## Requisitos
 
@@ -90,7 +135,7 @@ python main.py
 python main.py --demo
 ```
 
-Usa el `FakePPK2` integrado y recorre solo el flujo completo de la aplicación (sin hardware): inicio sin conexión, conexión simulada, configuración de batería, captura activa, captura sleep, resultados, selección de rango, what-if, comparación de perfiles, error de desconexión, acerca de y selector de química. Mientras avanza guarda capturas PNG con `Pillow` (`ImageGrab`, con `mss` como alternativa si está instalado) y, al terminar, genera un `index.html` con miniaturas ordenadas por tema y tamaño.
+Usa el `FakePPK2` integrado y recorre solo el flujo completo de la aplicación (sin hardware): inicio sin conexión, conexión simulada, configuración de batería, captura activa, captura sleep, resultados, selección de rango, what-if, comparación de perfiles, error de desconexión, acerca de, selector de química, barrido en curso, barrido completado, rampa con anomalías marcadas y diálogo de brownout. Mientras avanza guarda capturas PNG con `Pillow` (`ImageGrab`, con `mss` como alternativa si está instalado) y, al terminar, genera un `index.html` con miniaturas ordenadas por tema y tamaño.
 
 Opciones:
 
@@ -120,8 +165,8 @@ BattLab-PPK2.exe --demo --theme dark --size 1366x768 --out capturas_demo --exit
 
 Salida por cada combinación tema/tamaño (`<out>/<tema>/<tamano>/`):
 
-- `01_inicio_sin_conexion.png` … `14_selector_quimica.png`: 14 capturas de la ventana (incluye diálogos y selector desplegado).
-- `graf_activo_XX.png`, `graf_sleep_XX.png`, `graf_soc_XX.png`: las tres figuras de matplotlib de cada paso, exportadas aparte a 150 dpi (sin el marco de la ventana).
+- `01_inicio_sin_conexion.png` … `18_brownout.png`: 18 capturas de la ventana (incluye diálogos, selector desplegado y ventana de resultados del barrido).
+- `graf_activo_XX.png`, `graf_sleep_XX.png`, `graf_soc_XX.png` y, en los pasos de barrido, `graf_barrido_iv_XX.png` / `graf_barrido_vida_XX.png`: figuras de matplotlib exportadas aparte a 150 dpi (sin el marco de la ventana).
 
 En la raíz de la carpeta de salida:
 
@@ -156,6 +201,8 @@ Los CSV en `SOC_profiles/` se cargan dinámicamente al iniciar. Para agregar una
 python -m pytest -q
 ```
 
+Incluye `tests/test_sweep.py` para selección de puntos y caída ESR, integración por tramos, segmentación de ciclos, detección de anomalías, velocidad máxima recomendada, estimación de tiempo y modelo resistivo del `FakePPK2`.
+
 ## Compilar el ejecutable (Windows, sin Python en el equipo destino)
 
 El proyecto incluye un script de build reproducible que genera un paquete portable (`--onedir`) con PyInstaller.
@@ -163,7 +210,7 @@ El proyecto incluye un script de build reproducible que genera un paquete portab
 ### Requisitos de build
 
 - Windows 10/11 x64
-- Python **3.12 o 3.13** recomendado (PyInstaller suele ir por detrás en versiones muy nuevas; el script avisa si detecta una versión > 3.13)
+- Python **3.12 o 3.13** recomendado (PyInstaller suele ir por detrás en versiones muy nuevas; el script avisa si detecta una versión > 3.13). Si `python` no está en PATH, `build.bat` usa automáticamente `py -3.12`.
 - Conexión a internet la primera vez (para instalar dependencias en el entorno de build)
 
 ### Pasos
@@ -217,6 +264,7 @@ battlab_ppk2/
     battery.py       # lógica SOC/vida (sin UI)
     ppk2_driver.py   # wrapper PPK2 real + FakePPK2
     capture.py       # hilo de adquisición, buffers numpy, decimación min/max
+    sweep.py         # barrido de descarga: puntos, integración, rampa y anomalías (sin UI)
     profiles.py      # guardar/abrir/exportar
     paths.py         # rutas de recursos y datos de usuario (normal / congelado)
     version.py       # nombre y versión de la app
@@ -228,6 +276,7 @@ battlab_ppk2/
   SOC_profiles/      # perfiles SOC (del proyecto original)
   tests/
     test_battery.py
+    test_sweep.py
   LICENSE
   README.md
   requirements.txt
@@ -239,7 +288,8 @@ battlab_ppk2/
 - El **trigger por umbral** se implementó por software sobre las muestras; no se usó el pin digital del PPK2 como disparo hardware externo (la librería expone bits digitales, pero el cableado/semántica depende del setup).
 - La **calibración/offset** de µA en sleep depende del PPK2 y su firmware; no se aplicó la corrección manual de offset que el BattLab-One original hacía por resistor (el PPK2 autorango y calibra internamente).
 - Rendimiento a 100 kSPS en capturas muy largas: se usa buffering numpy + decimación min/max para graficar, pero conviene validar en PC objetivo.
-- Probado el arranque de UI en modo `--mock` (smoke test) y los tests de batería; no se ejecutó un flujo completo con medición real.
+- Probado el arranque de UI en modo `--mock` (smoke test), los tests de batería y los tests del barrido; no se ejecutó un flujo completo con medición real.
+- El barrido (especialmente los cambios de voltaje con medición en curso, la estabilización automática y la búsqueda de brownout) no se validó con un PPK2 físico. La API permite cambiar el voltaje sin detener la medición, pero la respuesta transitoria real del DUT y del regulador del PPK2 debe comprobarse en hardware.
 
 ## Licencia
 

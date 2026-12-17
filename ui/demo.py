@@ -589,9 +589,13 @@ class DemoRunner:
     def _save_graphs(self, app, name: str) -> list[str]:
         num = name.split("_", 1)[0]
         saved: list[str] = []
-        for gname, plot in (("activo", getattr(app, "active_plot", None)),
-                            ("sleep", getattr(app, "sleep_plot", None)),
-                            ("soc", getattr(app, "soc_plot", None))):
+        plots = [("activo", getattr(app, "active_plot", None)),
+                 ("sleep", getattr(app, "sleep_plot", None)),
+                 ("soc", getattr(app, "soc_plot", None))]
+        for top in _child_toplevels(app):
+            plots.extend((("barrido_iv", getattr(top, "iv_plot", None)),
+                          ("barrido_vida", getattr(top, "life_plot", None))))
+        for gname, plot in plots:
             if plot is None:
                 continue
             try:
@@ -767,6 +771,77 @@ class DemoRunner:
             except Exception:
                 pass
             self._dropdown = None
+        yield ("delay", 200)
+
+        # 15-16 - barrido de descarga escalonado: en curso y completado.
+        app.scroll_left_to(1.0)
+        app.sweep_mode_var.set("Escalonado")
+        app.sweep_points_var.set("4")
+        app.sweep_dist_var.set("Uniforme")
+        app.sweep_active_var.set("0.3")
+        app.sweep_sleep_var.set("0.3")
+        app.sweep_settle_var.set("0")
+        app.sweep_settle_auto_var.set(False)
+        app.sweep_real_sleep_var.set("10")
+        app.sweep_drop_var.set("Ninguna")
+        app._on_sweep_mode_change()
+        yield ("delay", 200)
+        try:
+            app._start_sweep()
+        except Exception as e:
+            self._log_failure("15_barrido_en_curso", f"{type(e).__name__}: {e}")
+        yield ("until", lambda: bool(app.sweep_busy) and app.sweep_progress.get() >= 0.30, 25.0)
+        yield from self._snap(app, "15_barrido_en_curso")
+        yield ("until", lambda: (not app.sweep_busy) and app.sweep_result is not None, 60.0)
+        yield ("delay", 300)
+        try:
+            app._show_sweep_result()
+            yield ("delay", 500)
+            yield from self._snap(app, "16_barrido_completo")
+            app._close_sweep_result_window()
+        except Exception as e:
+            self._log_failure("16_barrido_completo", f"{type(e).__name__}: {e}")
+        yield ("delay", 250)
+
+        # 17 - rampa comprimida con anomalias (cambio de pico y reinicio).
+        try:
+            app.ppk2.set_sleep_mode(False)
+            app.ppk2._brownout_mv = 3700
+            app.ppk2._peak_change_mv = 3900
+            app.ppk2._peak_change_ratio = 0.35
+            app.sweep_mode_var.set("Rampa comprimida")
+            app.ramp_start_var.set("4.2")
+            app.ramp_end_var.set("3.6")
+            app.ramp_speed_var.set("150")
+            app.ramp_max_step_var.set("25")
+            app.ramp_active_period_var.set("0.5")
+            app.sweep_points_var.set("6")
+            app.sweep_active_var.set("0.2")
+            app.sweep_drop_var.set("Corriente pico")
+            app._on_sweep_mode_change()
+            app._start_sweep()
+        except Exception as e:
+            self._log_failure("17_barrido_rampa_anomalias", f"{type(e).__name__}: {e}")
+        yield ("until", lambda: (not app.sweep_busy) and app.sweep_result is not None, 60.0)
+        try:
+            app._show_sweep_result()
+            yield ("delay", 500)
+            yield from self._snap(app, "17_barrido_rampa_anomalias")
+            app._close_sweep_result_window()
+        except Exception as e:
+            self._log_failure("17_barrido_rampa_anomalias", f"{type(e).__name__}: {e}")
+        yield ("delay", 250)
+
+        # 18 - confirmacion de brownout (aviso exacto, no se ejecuta).
+        try:
+            app._start_brownout()
+            yield ("delay", 500)
+            yield from self._snap(app, "18_brownout")
+            dialog = getattr(app, "_sweep_brownout_dialog", None)
+            if dialog is not None:
+                dialog.cancel()
+        except Exception as e:
+            self._log_failure("18_brownout", f"{type(e).__name__}: {e}")
         yield ("delay", 200)
 
     # ---- script helpers ----
@@ -991,6 +1066,15 @@ def run_demo(out_dir: Optional[str] = None, theme: str = "both", size: str = "bo
         out = Path.cwd() / "demo_screenshots" / stamp
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    # The output folder may be reused. These logs describe one run, so stale
+    # errors from an earlier demo must not be reported as current failures.
+    for log_name in ("errors.txt", "demo_manifest.jsonl"):
+        log_path = out / log_name
+        try:
+            if log_path.exists():
+                log_path.unlink()
+        except OSError as e:
+            print(f"[demo][WARN] no se pudo limpiar {log_path.name}: {e}", flush=True)
 
     themes = ["dark", "light"] if theme == "both" else [theme]
     sizes = [(1366, 768), (1920, 1080)] if size == "both" else [_parse_size(size)]

@@ -15,14 +15,26 @@ set "BUILD_LOG=%TEMP%\battlab_ppk2_build.log"
 
 echo.
 echo [1/7] Checking Python...
+set "PYLAUNCH=python"
 where python >nul 2>nul
 if errorlevel 1 (
-  echo ERROR: Python not found in PATH.
-  echo Install Python 3.12 or 3.13 and try again. Example: py -3.12 -m venv .venv-build
-  exit /b 1
+  where py >nul 2>nul
+  if errorlevel 1 (
+    echo ERROR: Python not found in PATH and the py launcher is not available.
+    echo Install Python 3.12 or 3.13 and try again.
+    exit /b 1
+  )
+  py -3.12 --version >nul 2>nul
+  if errorlevel 1 (
+    echo ERROR: Python 3.12 is not registered with the py launcher.
+    echo Install Python 3.12/3.13 or add python.exe to PATH.
+    exit /b 1
+  )
+  set "PYLAUNCH=py -3.12"
+  echo   python.exe not in PATH; using: !PYLAUNCH!
 )
 
-for /f "tokens=2 delims= " %%v in ('python --version 2^>^&1') do set "PYVER=%%v"
+for /f "tokens=2 delims= " %%v in ('%PYLAUNCH% --version 2^>^&1') do set "PYVER=%%v"
 for /f "tokens=1,2 delims=." %%a in ("%PYVER%") do (
   set "PYMAJOR=%%a"
   set "PYMINOR=%%b"
@@ -48,7 +60,7 @@ if defined PYWARN (
 echo.
 echo [2/7] Creating/using build venv (%VENV_DIR%)...
 if not exist "%VENV_DIR%\Scripts\python.exe" (
-  python -m venv "%VENV_DIR%"
+  %PYLAUNCH% -m venv "%VENV_DIR%"
   if errorlevel 1 (
     echo ERROR: Could not create virtual environment.
     exit /b 1

@@ -265,11 +265,15 @@ class CaptureThread(threading.Thread):
             total += arr.size
             return arr.size
 
+        def read_samples():
+            reader = getattr(self.ppk2, "read_samples", None)
+            if callable(reader):
+                return reader()
+            buf = self.ppk2.get_data()
+            return self.ppk2.get_samples(buf) if buf else ([], [])
+
         # Drain any stale data
-        try:
-            _ = self.ppk2.get_data()
-        except Exception:
-            pass
+        _ = self.ppk2.get_data()
 
         mode = (cfg.mode or "fixed").lower()
         if mode == "trigger":
@@ -278,14 +282,17 @@ class CaptureThread(threading.Thread):
         # Fixed duration capture
         target = max(1, int(cfg.duration_s * sr))
         last_emit = 0.0
+        last_data = time.monotonic()
         self._emit_progress(0, target, "Capturando...")
 
         while not self._stop_event.is_set() and total < target:
-            buf = self.ppk2.get_data()
-            if buf:
-                samples_uA, _bits = self.ppk2.get_samples(buf)
+            samples_uA, _bits = read_samples()
+            if samples_uA:
                 append_samples(samples_uA)
+                last_data = time.monotonic()
             else:
+                if time.monotonic() - last_data > 5.0:
+                    raise RuntimeError("No se reciben muestras del PPK2 durante 5 segundos. Verifica la conexión USB y vuelve a intentar.")
                 time.sleep(0.005)
 
             now = time.time()
@@ -303,6 +310,8 @@ class CaptureThread(threading.Thread):
             data_uA = data_uA[:target]
 
         data_ma = ua_to_ma(data_uA.astype(np.float64))
+        if data_ma.size == 0:
+            raise RuntimeError("La captura se detuvo antes de recibir muestras.")
         self._emit_progress(data_ma.size, target, "Completo")
         return CaptureResult(samples_ma=data_ma, sample_rate_hz=sr, config=cfg)
 
@@ -320,16 +329,20 @@ class CaptureThread(threading.Thread):
         post_remaining = None
         collected = 0
         last_emit = 0.0
+        last_data = time.monotonic()
+        started = last_data
         self.msg_queue.put({"type": "status", "note": "Esperando disparo..."})
 
         while not self._stop_event.is_set() and collected < max_samples:
-            buf = self.ppk2.get_data()
-            if not buf:
+            if time.monotonic() - started >= float(cfg.trig_max_s):
+                break
+            samples_uA, _bits = read_samples()
+            if not samples_uA:
+                if time.monotonic() - last_data > 5.0:
+                    raise RuntimeError("No se reciben muestras del PPK2 durante 5 segundos. Verifica la conexión USB y vuelve a intentar.")
                 time.sleep(0.005)
                 continue
-            samples_uA, _bits = self.ppk2.get_samples(buf)
-            if not samples_uA:
-                continue
+            last_data = time.monotonic()
             arr = np.asarray(samples_uA, dtype=np.float32)
 
             if not triggered:
@@ -386,6 +399,8 @@ class CaptureThread(threading.Thread):
                 self.msg_queue.put({"type": "progress", "samples": collected, "target": max_samples, "percent": min(99.0, 100.0 * collected / max_samples), "note": "Capturando (disparo)..."} )
                 last_emit = now
 
+        if not triggered:
+            raise RuntimeError("La captura se detuvo sin alcanzar el umbral de disparo.")
         if chunks:
             data_uA = np.concatenate(chunks)
         else:
@@ -394,5 +409,7 @@ class CaptureThread(threading.Thread):
         if data_uA.size > max_samples:
             data_uA = data_uA[:max_samples]
         data_ma = ua_to_ma(data_uA.astype(np.float64))
+        if data_ma.size == 0:
+            raise RuntimeError("No se alcanzó el umbral de disparo; no se generó una captura.")
         self._emit_progress(data_ma.size, max_samples, "Completo")
         return CaptureResult(samples_ma=data_ma, sample_rate_hz=sr, config=cfg)

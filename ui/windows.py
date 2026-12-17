@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
 from core.formatting import DASH, FIELD_FORMATS, fmt_num, parse_num
+from core.sweep import SweepResult, export_sweep_csv, save_sweep
 
+from .plots import MplPlot
 from .theme import STR
 
 
@@ -56,8 +59,13 @@ class CompareWindow(ctk.CTkToplevel):
         ("avg_ma", "I promedio (mA)", "mA"),
         ("life_h", "Vida (h)", "h"),
         ("life_d", "Vida (días)", "d"),
+        ("sweep_life_h", STR["compare_sweep_life_h"], "h"),
+        ("sweep_simple_h", STR["compare_sweep_simple_h"], "h"),
+        ("sweep_diff", STR["compare_sweep_diff"], "%"),
+        ("sweep_brownout", STR["compare_sweep_brownout"], "mV"),
     )
-    LIFE_KEYS = ("life_h", "life_d")
+    LIFE_KEYS = ("life_h", "life_d", "sweep_life_h")
+    NEGATIVE_KEYS = ("sweep_diff",)
 
     def __init__(self, master, colors: dict, data_a: dict, data_b: dict,
                  name_a: str = "Perfil A", name_b: str = "Perfil B"):
@@ -72,7 +80,7 @@ class CompareWindow(ctk.CTkToplevel):
         self.title("Comparar perfiles")
         self.configure(fg_color=colors["bg"])
         self.resizable(True, True)
-        self.minsize(760, 420)
+        self.minsize(760, 500)
         try:
             self.transient(master)
         except Exception:
@@ -161,7 +169,7 @@ class CompareWindow(ctk.CTkToplevel):
                       **_primary_btn(colors)).pack(side="right")
 
         self._refresh()
-        _center_over(self, master, 840, 470)
+        _center_over(self, master, 840, 580)
         try:
             self.lift()
         except Exception:
@@ -176,8 +184,9 @@ class CompareWindow(ctk.CTkToplevel):
             a_lbl, b_lbl, d_lbl = self._cells[key]
             a = parse_num(ca.get(key))
             b = parse_num(cb.get(key))
-            a_ok = a is not None and a > 0
-            b_ok = b is not None and b > 0
+            allow_negative = key in self.NEGATIVE_KEYS
+            a_ok = a is not None and (a > 0 or (allow_negative and a != 0))
+            b_ok = b is not None and (b > 0 or (allow_negative and b != 0))
             a_lbl.configure(text=fmt_num(key, a) if a_ok else DASH)
             b_lbl.configure(text=fmt_num(key, b) if b_ok else DASH)
             if not (a_ok and b_ok):
@@ -258,3 +267,259 @@ class AboutWindow(ctk.CTkToplevel):
             self.destroy()
         except Exception:
             pass
+
+
+class SweepResultWindow(ctk.CTkToplevel):
+    """Graphs, table and summary for one discharge sweep."""
+
+    def __init__(self, master, colors: dict, result: SweepResult, on_send=None):
+        super().__init__(master)
+        self.colors = colors
+        self.result = result
+        self.on_send = on_send
+        self._closed = False
+
+        self.title(STR["sweep_window_title"])
+        self.configure(fg_color=colors["bg"])
+        self.resizable(True, True)
+        try:
+            self.transient(master)
+        except Exception:
+            pass
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=3)
+        self.grid_rowconfigure(1, weight=2)
+        self.grid_rowconfigure(2, weight=0)
+
+        plots = ctk.CTkFrame(self, fg_color="transparent")
+        plots.grid(row=0, column=0, sticky="nsew", padx=10, pady=(10, 4))
+        plots.grid_columnconfigure((0, 1), weight=1, uniform="sweepplots")
+        plots.grid_rowconfigure(1, weight=1)
+
+        iv_frame = ctk.CTkFrame(plots, fg_color=colors["panel"], corner_radius=8)
+        iv_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+        iv_frame.grid_rowconfigure(1, weight=1)
+        iv_frame.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(iv_frame, text=STR["sweep_chart_iv"], font=ctk.CTkFont(weight="bold"),
+                     text_color=colors["text"]).grid(row=0, column=0, sticky="w", padx=8, pady=3)
+        self.iv_plot = MplPlot(iv_frame, title="", xlabel="V", ylabel="Corriente (mA)",
+                               colors=colors, figsize=(5.2, 2.8), save_name="barrido_iv")
+        self.iv_plot.widget.grid(row=1, column=0, sticky="nsew", padx=6)
+        self.iv_plot.get_toolbar().grid(row=2, column=0, sticky="w", padx=6, pady=(2, 4))
+
+        life_frame = ctk.CTkFrame(plots, fg_color=colors["panel"], corner_radius=8)
+        life_frame.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
+        life_frame.grid_rowconfigure(1, weight=1)
+        life_frame.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(life_frame, text=STR["sweep_chart_life"], font=ctk.CTkFont(weight="bold"),
+                     text_color=colors["text"]).grid(row=0, column=0, sticky="w", padx=8, pady=3)
+        self.life_plot = MplPlot(life_frame, title="", xlabel="SOC (%)", ylabel="Horas",
+                                 colors=colors, figsize=(5.2, 2.8), save_name="barrido_vida")
+        self.life_plot.widget.grid(row=1, column=0, sticky="nsew", padx=6)
+        self.life_plot.get_toolbar().grid(row=2, column=0, sticky="w", padx=6, pady=(2, 4))
+
+        # Table
+        table_wrap = ctk.CTkFrame(self, fg_color=colors["panel"], corner_radius=8)
+        table_wrap.grid(row=1, column=0, sticky="nsew", padx=10, pady=4)
+        table_wrap.grid_columnconfigure(0, weight=1)
+        table_wrap.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(table_wrap, text=STR["sweep_summary"], font=ctk.CTkFont(weight="bold"),
+                     text_color=colors["accent"]).grid(row=0, column=0, sticky="w", padx=10, pady=(5, 2))
+        headers = (STR["tbl_soc"], STR["tbl_voltage"], STR["tbl_i_avg"],
+                   STR["tbl_segment_h"], STR["tbl_cum_h"], STR["tbl_anomaly"])
+        header_frame = ctk.CTkScrollableFrame(table_wrap, fg_color="transparent", height=150)
+        header_frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
+        header_frame.grid_columnconfigure((0, 1, 2, 3, 4), weight=1)
+        header_frame.grid_columnconfigure(5, weight=2)
+        hfont = ctk.CTkFont(size=11, weight="bold")
+        for col, text in enumerate(headers):
+            ctk.CTkLabel(header_frame, text=text, text_color=colors["muted"],
+                         font=hfont, anchor="w").grid(row=0, column=col, sticky="ew", padx=4, pady=2)
+        for i, point in enumerate(result.points):
+            row = i + 1
+            values = (
+                f"{point.soc_percent:.1f}",
+                f"{point.voltage_mv}",
+                fmt_num("avg_ma", point.i_avg_ma),
+                fmt_num("life_h", point.segment_hours),
+                fmt_num("life_h", point.cumulative_hours),
+                ", ".join(point.anomalies) or "-",
+            )
+            for col, text in enumerate(values):
+                color = colors["danger"] if col == 5 and point.anomalies else colors["text"]
+                ctk.CTkLabel(header_frame, text=text, text_color=color, anchor="w",
+                             font=ctk.CTkFont(size=11)).grid(row=row, column=col, sticky="ew",
+                                                             padx=4, pady=1)
+
+        # Summary + actions
+        bottom = ctk.CTkFrame(self, fg_color="transparent")
+        bottom.grid(row=2, column=0, sticky="ew", padx=10, pady=(0, 10))
+        bottom.grid_columnconfigure(0, weight=1)
+        lines = [
+            f"{STR['sweep_life_h']}: {fmt_num('life_h', result.life_hours)}   "
+            f"{STR['sweep_life_d']}: {fmt_num('life_d', result.life_days)}",
+            f"{STR['sweep_simple_h']}: {fmt_num('life_h', result.simple_life_hours)}   "
+            f"{STR['sweep_diff']}: {result.difference_percent:+.2f} %",
+            f"{STR['tbl_eff_mah']}: {fmt_num('eff_mah', result.effective_capacity_mah)}   "
+            f"I_ref: {fmt_num('avg_ma', result.i_ref_ma)} mA",
+        ]
+        if result.anomalies:
+            seen = []
+            for anomaly in result.anomalies:
+                text = (f"{anomaly.voltage_mv / 1000.0:.3f} V · {anomaly.kind}"
+                        + (f" · {anomaly.detail}" if anomaly.detail else ""))
+                if text not in seen:
+                    seen.append(text)
+            lines.append(f"{STR['sweep_anomaly_list']}: " + " | ".join(seen[:6]))
+        if result.warnings:
+            lines.append(f"{STR['warnings']}: " + " | ".join(result.warnings[:4]))
+        ctk.CTkLabel(bottom, text="\n".join(lines), justify="left", anchor="w",
+                     text_color=colors["text"], font=ctk.CTkFont(size=11)).grid(
+            row=0, column=0, sticky="w")
+
+        actions = ctk.CTkFrame(bottom, fg_color="transparent")
+        actions.grid(row=0, column=1, sticky="e")
+        ctk.CTkButton(actions, text=STR["save_json"], height=26, command=self._save_json,
+                      **_primary_btn(colors)).grid(row=0, column=0, padx=3)
+        ctk.CTkButton(actions, text=STR["save_csv"], height=26, command=self._save_csv,
+                      **_primary_btn(colors)).grid(row=0, column=1, padx=3)
+        ctk.CTkButton(actions, text=STR["optimize"], height=26, command=self._send,
+                      **_primary_btn(colors)).grid(row=0, column=2, padx=3)
+        ctk.CTkButton(actions, text=STR["cancel"], height=26, command=self.close,
+                      **_primary_btn(colors)).grid(row=0, column=3, padx=3)
+
+        self._draw_plots()
+        _center_over(self, master, 1180, 760)
+        try:
+            self.lift()
+        except Exception:
+            pass
+
+    def _draw_plots(self):
+        result = self.result
+        points = list(result.points)
+        xs = [p.voltage_mv / 1000.0 for p in points]
+        ys = [p.i_avg_ma for p in points]
+        self.iv_plot.clear()
+        if xs:
+            self.iv_plot.plot_line(xs, ys, color=self.colors["accent"], linewidth=1.4)
+            if result.anomalies:
+                ax, ay = [], []
+                for anomaly in result.anomalies:
+                    nearest = min(points, key=lambda p: abs(p.voltage_mv - anomaly.voltage_mv))
+                    ax.append(anomaly.voltage_mv / 1000.0)
+                    ay.append(nearest.i_avg_ma)
+                self.iv_plot.plot_points(ax, ay, color=self.colors["danger"], size=38)
+        self.iv_plot.draw()
+
+        self.life_plot.clear()
+        if points:
+            socs = [p.soc_percent for p in points]
+            hours = [p.cumulative_hours for p in points]
+            self.life_plot.plot_line(socs, hours, color=self.colors["accent2"], linewidth=1.4)
+            self.life_plot.plot_points([socs[-1]], [hours[-1]],
+                                       color=self.colors["accent"], size=26)
+        self.life_plot.draw()
+
+    def _save_json(self):
+        path = filedialog.asksaveasfilename(
+            defaultextension=".json", filetypes=[("JSON", "*.json")],
+            initialfile="barrido_descarga.json")
+        if not path:
+            return
+        try:
+            save_sweep(path, self.result)
+        except Exception as e:
+            messagebox.showerror(STR["save_json"], str(e))
+
+    def _save_csv(self):
+        path = filedialog.asksaveasfilename(
+            defaultextension=".csv", filetypes=[("CSV", "*.csv")],
+            initialfile="barrido_descarga.csv")
+        if not path:
+            return
+        try:
+            export_sweep_csv(path, self.result)
+        except Exception as e:
+            messagebox.showerror(STR["save_csv"], str(e))
+
+    def _send(self):
+        if self.on_send is not None:
+            self.on_send(self.result)
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self.destroy()
+        except Exception:
+            pass
+
+
+class BrownoutConfirmDialog(ctk.CTkToplevel):
+    """Non-blocking confirmation with the exact brownout warning text."""
+
+    def __init__(self, master, colors: dict, on_confirm=None, on_cancel=None, extra: str = ""):
+        super().__init__(master)
+        self.colors = colors
+        self.on_confirm = on_confirm
+        self.on_cancel = on_cancel
+        self.confirmed = False
+        self._closed = False
+        self.title(STR["brownout_title"])
+        self.configure(fg_color=colors["panel"])
+        self.resizable(False, False)
+        try:
+            self.transient(master)
+        except Exception:
+            pass
+        self.protocol("WM_DELETE_WINDOW", self.cancel)
+
+        body = ctk.CTkFrame(self, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=18, pady=(16, 8))
+        ctk.CTkLabel(body, text=STR["brownout_warning"], wraplength=500, justify="left",
+                     anchor="w", text_color=colors["warn"],
+                     font=ctk.CTkFont(size=12, weight="bold")).pack(fill="x", anchor="w")
+        if extra:
+            ctk.CTkLabel(body, text=extra, wraplength=500, justify="left", anchor="w",
+                         text_color=colors["text"], font=ctk.CTkFont(size=11)).pack(
+                fill="x", anchor="w", pady=(10, 0))
+        btns = ctk.CTkFrame(self, fg_color="transparent")
+        btns.pack(fill="x", padx=18, pady=(4, 14))
+        ctk.CTkButton(btns, text=STR["cancel"], width=110, command=self.cancel,
+                      **_primary_btn(colors)).pack(side="right", padx=5)
+        ctk.CTkButton(btns, text=STR["brownout_continue"], width=110, command=self.confirm,
+                      **_primary_btn(colors)).pack(side="right")
+
+        self.update_idletasks()
+        _center_over(self, master, 560, 210)
+        try:
+            self.lift()
+        except Exception:
+            pass
+
+    def confirm(self):
+        if self._closed:
+            return
+        self.confirmed = True
+        self._closed = True
+        try:
+            self.destroy()
+        except Exception:
+            pass
+        if self.on_confirm is not None:
+            self.on_confirm()
+
+    def cancel(self):
+        if self._closed:
+            return
+        self.confirmed = False
+        self._closed = True
+        try:
+            self.destroy()
+        except Exception:
+            pass
+        if self.on_cancel is not None:
+            self.on_cancel()

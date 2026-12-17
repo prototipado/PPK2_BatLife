@@ -81,6 +81,11 @@ class BasePPK2:
     def get_data(self) -> bytes:
         raise NotImplementedError
 
+    def read_samples(self) -> Tuple[List[float], List[int]]:
+        """Read and decode one complete batch of samples."""
+        buf = self.get_data()
+        return self.get_samples(buf) if buf else ([], [])
+
     def get_samples(self, buf: bytes) -> Tuple[List[float], List[int]]:
         """Return (samples_uA, raw_digital_bits)."""
         raise NotImplementedError
@@ -93,6 +98,8 @@ class PPK2Hardware(BasePPK2):
         self._api = None
         self._port: Optional[str] = None
         self._mode = "source"
+        self._io_lock = threading.RLock()
+        self._pending_raw = b""
 
     def list_devices(self) -> List[DeviceInfo]:
         try:
@@ -110,6 +117,19 @@ class PPK2Hardware(BasePPK2):
     def connect(self, port: Optional[str] = None) -> None:
         from ppk2_api.ppk2_api import PPK2_API  # type: ignore
 
+        with self._io_lock:
+            if self.is_connected():
+                return
+            old_api = self._api
+            if old_api is not None:
+                try:
+                    old_api.ser.close()
+                except Exception:
+                    pass
+            self._api = None
+            self._port = None
+            self._pending_raw = b""
+
         if port is None:
             devices = self.list_devices()
             if not devices:
@@ -118,6 +138,17 @@ class PPK2Hardware(BasePPK2):
 
         try:
             self._api = PPK2_API(port, timeout=1)
+            api = self._api
+
+            # ppk2-api logs and swallows serial write failures. Surface them so
+            # the UI cannot report a successful command when the device missed it.
+            def strict_write(command):
+                payload = api._pack_struct(command)
+                written = api.ser.write(payload)
+                if written != len(payload):
+                    raise PPK2Error(f"Escritura incompleta en {port}: {written}/{len(payload)} bytes.")
+
+            api._write_serial = strict_write
             self._port = port
             ok = self._api.get_modifiers()
             if ok is None:
@@ -125,32 +156,42 @@ class PPK2Hardware(BasePPK2):
                 # keep going but warn via exception only if totally unusable
                 pass
         except Exception as e:
+            try:
+                if self._api is not None and getattr(self._api, "ser", None):
+                    self._api.ser.close()
+            except Exception:
+                pass
             self._api = None
             self._port = None
+            self._pending_raw = b""
             raise PPK2Error(f"No se pudo conectar al PPK2 en {port}: {e}") from e
 
     def disconnect(self) -> None:
-        if self._api is not None:
-            try:
+        with self._io_lock:
+            if self._api is not None:
                 try:
-                    self._api.stop_measuring()
-                except Exception:
-                    pass
-                try:
-                    self._api.toggle_DUT_power("OFF")
-                except Exception:
-                    pass
-            finally:
-                try:
-                    if getattr(self._api, "ser", None):
-                        self._api.ser.close()
-                except Exception:
-                    pass
-        self._api = None
-        self._port = None
+                    try:
+                        self._api.stop_measuring()
+                    except Exception:
+                        pass
+                    try:
+                        self._api.toggle_DUT_power("OFF")
+                    except Exception:
+                        pass
+                finally:
+                    try:
+                        if getattr(self._api, "ser", None):
+                            self._api.ser.close()
+                    except Exception:
+                        pass
+            self._api = None
+            self._port = None
+            self._pending_raw = b""
 
     def is_connected(self) -> bool:
-        return self._api is not None and getattr(self._api, "ser", None) is not None
+        api = self._api
+        ser = getattr(api, "ser", None) if api is not None else None
+        return bool(ser is not None and getattr(ser, "is_open", True))
 
     @property
     def port(self) -> Optional[str]:
@@ -161,46 +202,67 @@ class PPK2Hardware(BasePPK2):
             raise PPK2Error("PPK2 no conectado.")
 
     def get_modifiers(self) -> bool:
-        self._require()
-        r = self._api.get_modifiers()
-        return bool(r) if r is not None else False
+        with self._io_lock:
+            self._require()
+            r = self._api.get_modifiers()
+            return bool(r) if r is not None else False
 
     def use_source_meter(self) -> None:
-        self._require()
-        self._api.use_source_meter()
-        self._mode = "source"
+        with self._io_lock:
+            self._require()
+            self._api.use_source_meter()
+            self._mode = "source"
 
     def use_ampere_meter(self) -> None:
-        self._require()
-        self._api.use_ampere_meter()
-        self._mode = "ampere"
+        with self._io_lock:
+            self._require()
+            self._api.use_ampere_meter()
+            self._mode = "ampere"
 
     def set_source_voltage_mv(self, mv: int) -> None:
-        self._require()
-        mv = int(max(800, min(5000, mv)))
-        self._api.set_source_voltage(mv)
+        with self._io_lock:
+            self._require()
+            mv = int(max(800, min(5000, mv)))
+            self._api.set_source_voltage(mv)
 
     def toggle_dut_power(self, on: bool) -> None:
-        self._require()
-        self._api.toggle_DUT_power("ON" if on else "OFF")
+        with self._io_lock:
+            self._require()
+            self._api.toggle_DUT_power("ON" if on else "OFF")
 
     def start_measuring(self) -> None:
-        self._require()
-        self._api.start_measuring()
+        with self._io_lock:
+            self._require()
+            self._pending_raw = b""
+            self._api.remainder = {"sequence": b"", "len": 0}
+            self._api.start_measuring()
 
     def stop_measuring(self) -> None:
-        self._require()
-        self._api.stop_measuring()
+        with self._io_lock:
+            self._require()
+            self._api.stop_measuring()
 
     def get_data(self) -> bytes:
-        self._require()
-        return self._api.get_data()
+        with self._io_lock:
+            self._require()
+            raw = self._api.get_data()
+            combined = self._pending_raw + (raw or b"")
+            complete = len(combined) - (len(combined) % 4)
+            self._pending_raw = combined[complete:]
+            return combined[:complete]
 
     def get_samples(self, buf: bytes) -> Tuple[List[float], List[int]]:
-        self._require()
-        samples, bits = self._api.get_samples(buf)
-        # Ensure plain python floats
-        return [float(s) for s in samples], list(bits or [])
+        with self._io_lock:
+            self._require()
+            samples, bits = self._api.get_samples(buf)
+            return [float(s) for s in samples], list(bits or [])
+
+    def read_samples(self) -> Tuple[List[float], List[int]]:
+        with self._io_lock:
+            buf = self.get_data()
+            if not buf:
+                return [], []
+            return self.get_samples(buf)
 
 
 class FakePPK2(BasePPK2):
@@ -225,6 +287,12 @@ class FakePPK2(BasePPK2):
         burst_base_ua: float = 6000.0,
         sleep_ua: float = 100.0,
         boot_spike: bool = True,
+        model: str = "default",
+        resistance_ohm: float = 1000.0,
+        nominal_voltage_mv: int = 3600,
+        brownout_mv: Optional[int] = None,
+        peak_change_mv: Optional[int] = None,
+        peak_change_ratio: float = 1.7,
     ):
         """
         seed: RNG seed for reproducible noise.
@@ -234,6 +302,14 @@ class FakePPK2(BasePPK2):
         burst_base_ua: active-state base current between bursts (uA), ~6 mA.
         sleep_ua: baseline sleep current (uA) used when set_sleep_mode(True).
         boot_spike: include a boot current spike in the first 50 ms after power-on.
+        model: "default" (original shape), "ldo" (constant with V), "switched"
+            (current ~ 1/V) or "resistive" (I = V/R, no bursts/noise).
+        resistance_ohm: R used by the "resistive" model.
+        nominal_voltage_mv: reference voltage for the "switched" model.
+        brownout_mv: if set, the mock DUT resets below this voltage (current
+            falls to ~0 briefly and then shows a fresh boot spike).
+        peak_change_mv / peak_change_ratio: change the active-event peak near
+            the cutoff so anomaly detection can be exercised.
         """
         self._connected = False
         self._port = "MOCK"
@@ -252,6 +328,15 @@ class FakePPK2(BasePPK2):
         self._sleep_ua = max(self.MIN_UA, float(sleep_ua))
         self._boot_spike = bool(boot_spike)
         self._sleep_mode = False  # mock-only: when True the DUT is in deep sleep (no bursts)
+        self._model = str(model or "default").lower()
+        self._resistance_ohm = max(1e-6, float(resistance_ohm))
+        self._nominal_mv = max(1, int(nominal_voltage_mv))
+        self._brownout_mv = int(brownout_mv) if brownout_mv is not None else None
+        self._peak_change_mv = (int(peak_change_mv) if peak_change_mv is not None
+                                else (self._brownout_mv + 300 if self._brownout_mv is not None else None))
+        self._peak_change_ratio = max(0.01, float(peak_change_ratio))
+        self._reset_until_s = -1.0
+        self._boot_until_s = -1.0
 
     def list_devices(self) -> List[DeviceInfo]:
         return [DeviceInfo(port="MOCK", description="FakePPK2 (simulación)")]
@@ -280,6 +365,14 @@ class FakePPK2(BasePPK2):
 
     def set_source_voltage_mv(self, mv: int) -> None:
         self._voltage_mv = int(max(800, min(5000, mv)))
+        if (self._brownout_mv is not None and self._dut_on
+                and self._voltage_mv < self._brownout_mv):
+            now_s = self._sample_cursor / float(SAMPLE_RATE_HZ)
+            self._reset_until_s = now_s + 0.20
+            self._boot_until_s = now_s + 0.20 + self.BOOT_WIDTH_S
+        if self._peak_change_mv is not None and self._voltage_mv <= self._peak_change_mv:
+            self._boot_until_s = max(self._boot_until_s,
+                                     self._sample_cursor / float(SAMPLE_RATE_HZ))
 
     def toggle_dut_power(self, on: bool) -> None:
         self._dut_on = bool(on)
@@ -306,19 +399,39 @@ class FakePPK2(BasePPK2):
         """
         self._sleep_mode = bool(enabled)
 
+    def _scale_ua(self, ua: float) -> float:
+        """Apply the selected voltage-dependence model to a mock current."""
+        if self._model == "ldo":
+            factor = 1.0
+        elif self._model == "switched":
+            factor = self._nominal_mv / max(1.0, float(self._voltage_mv))
+        else:
+            factor = 1.0
+        if self._peak_change_mv is not None and self._voltage_mv <= self._peak_change_mv:
+            factor *= self._peak_change_ratio
+        return max(self.MIN_UA, ua * factor)
+
     def _profile_ua(self, t_s: float) -> float:
         """Current in uA for time t_s since DUT on."""
         if not self._dut_on:
             return self.MIN_UA
+        # Resistive model: exact I = V/R, no bursts, no noise, no boot spike.
+        if self._model == "resistive":
+            return max(0.0, self._voltage_mv * 1000.0 / self._resistance_ohm)
+        # Brownout/restart: current collapses to ~0 and a boot spike follows.
+        if t_s < self._reset_until_s:
+            return 1.0
         if self._sleep_mode:
             # Deep sleep: ~sleep_ua baseline with small noise, never below 0.1 mA.
             base = self._sleep_ua + self._rng.gauss(0, 8.0)
-            return max(self.MIN_UA, base)
+            return self._scale_ua(base)
         # Boot: starts at BOOT_PEAK_UA and decays to the active base.
-        if self._boot_spike and t_s < self.BOOT_WIDTH_S:
+        if self._boot_spike and (t_s < self.BOOT_WIDTH_S or t_s < self._boot_until_s):
+            boot_start = min(t_s, max(0.0, self._boot_until_s - self.BOOT_WIDTH_S))
+            frac_t = min(1.0, max(0.0, (t_s - boot_start) / self.BOOT_WIDTH_S))
             boot_peak = max(self.BOOT_PEAK_UA, self._burst_base_ua + 30000.0)
-            base = self._burst_base_ua + (boot_peak - self._burst_base_ua) * (1.0 - t_s / self.BOOT_WIDTH_S)
-            return max(self.MIN_UA, base + self._rng.gauss(0, 200.0))
+            base = self._burst_base_ua + (boot_peak - self._burst_base_ua) * (1.0 - frac_t)
+            return self._scale_ua(base + self._rng.gauss(0, 200.0))
         period = self._burst_period_s
         burst_w = min(self._burst_width_s, period * 0.9)
         burst_start = min(period / 2.0, max(0.0, period - burst_w))
@@ -335,10 +448,10 @@ class FakePPK2(BasePPK2):
             # sub-bursts (same relative shape as the original mock)
             base += 0.10 * nominal_peak * max(0.0, math.sin(2 * math.pi * x * 3)) * envelope
             base += self._rng.gauss(0, 200.0)
-            return max(self.MIN_UA, min(self.MAX_BURST_UA, base))
+            return max(self.MIN_UA, min(self.MAX_BURST_UA * 4, self._scale_ua(base)))
         # Between bursts: active-state base (~6 mA).
         base = self._burst_base_ua + self._rng.gauss(0, 180.0)
-        return max(self.MIN_UA, min(self.MAX_BURST_UA, base))
+        return max(self.MIN_UA, min(self.MAX_BURST_UA, self._scale_ua(base)))
 
     def get_data(self) -> bytes:
         """Return fake 'raw' bytes. We encode samples as float32 for the mock path.

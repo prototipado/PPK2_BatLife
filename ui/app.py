@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 import json
+import math
 import os
 import queue
 import threading
@@ -23,14 +24,30 @@ from core.battery import (
 )
 from core.capture import CaptureConfig, CaptureThread, compute_stats, decimate_minmax
 from core.formatting import DASH, FIELD_FORMATS, fmt_num, parse_num
-from core.ppk2_driver import FakePPK2, PPK2Error, PPK2Hardware
+from core.ppk2_driver import FakePPK2, PPK2Error, PPK2Hardware, SAMPLE_RATE_HZ
 from core.profiles import export_csv_xy, load_profile, save_profile
+from core.sweep import (
+    BrownoutResult,
+    SweepCancelled,
+    SweepConfig,
+    estimate_ramp_seconds,
+    estimate_sweep_seconds,
+    export_sweep_csv,
+    measure_settle_time,
+    recommended_max_speed_mv_s,
+    run_brownout,
+    run_ramp,
+    run_sweep,
+    sample_average,
+    save_sweep,
+    sweep_result_from_dict,
+)
 from core.paths import soc_profiles_dir, ensure_user_data_dir
 from core.version import __version__
 
 from .plots import MplPlot
 from .theme import COLORS, LIGHT_COLORS, STR
-from .windows import AboutWindow, CompareWindow
+from .windows import AboutWindow, BrownoutConfirmDialog, CompareWindow, SweepResultWindow
 
 
 class ToolTip:
@@ -130,6 +147,113 @@ class InfoHint:
         self.tip.hide()
 
 
+class _SweepDeviceAdapter:
+    """Adapt the PPK2 wrapper to the pure ``SweepDevice`` interface.
+
+    Keeps one continuous measurement session open (ppk2-api 0.9.2 allows
+    ``set_source_voltage()`` while measuring) and returns currents in mA.
+    """
+
+    def __init__(self, ppk2, initial_mv: int, restore_output: bool, cancel=None):
+        self.ppk2 = ppk2
+        self.initial_mv = int(initial_mv)
+        self.restore_output = bool(restore_output)
+        self.cancel = cancel
+        self._session = False
+
+    def _check_cancel(self):
+        if self.cancel is not None and self.cancel():
+            raise SweepCancelled("Operación cancelada por el usuario.")
+
+    def begin_session(self):
+        if self._session:
+            return
+        try:
+            self.ppk2.get_data()  # drain stale bytes
+        except Exception:
+            pass
+        self.ppk2.start_measuring()
+        self._session = True
+
+    def end_session(self):
+        if not self._session:
+            return
+        self._session = False
+        try:
+            self.ppk2.stop_measuring()
+        except Exception:
+            pass
+
+    def set_voltage_mv(self, mv: int):
+        self.ppk2.set_source_voltage_mv(int(mv))
+
+    def capture_samples(self, duration_s: float, discard_s: float = 0.0):
+        self._check_cancel()
+        if not self._session:
+            self.begin_session()
+        target = max(1, int(float(duration_s) * SAMPLE_RATE_HZ))
+        skip = max(0, int(float(discard_s) * SAMPLE_RATE_HZ))
+        chunks = []
+        collected = 0
+        deadline = time.monotonic() + float(duration_s) + float(discard_s) + 10.0
+        while collected < target + skip and time.monotonic() < deadline:
+            self._check_cancel()
+            reader = getattr(self.ppk2, "read_samples", None)
+            if callable(reader):
+                ua, _bits = reader()
+            else:
+                buf = self.ppk2.get_data()
+                ua, _bits = self.ppk2.get_samples(buf) if buf else ([], [])
+            if ua:
+                arr = np.asarray(ua, dtype=np.float64) / 1000.0
+                chunks.append(arr)
+                collected += int(arr.size)
+            else:
+                time.sleep(0.005)
+        if not chunks:
+            raise RuntimeError("El PPK2 no entregó muestras durante la captura del barrido.")
+        if collected < target + skip:
+            raise RuntimeError(
+                f"Captura incompleta del barrido: {collected}/{target + skip} muestras antes del timeout."
+            )
+        data = np.concatenate(chunks)[: target + skip]
+        return data[skip: skip + target].tolist()
+
+    def settle(self, seconds: float):
+        remaining = max(0.0, float(seconds))
+        while remaining > 0:
+            self._check_cancel()
+            step = min(0.05, remaining)
+            time.sleep(step)
+            remaining -= step
+
+    def measure_settle(self, mv, max_s: float, tolerance: float, window_s: float):
+        trace = []
+        started = time.monotonic()
+        limit = max(0.0, float(max_s))
+        while time.monotonic() - started < limit:
+            self._check_cancel()
+            values = self.capture_samples(0.02, 0.0)
+            if values:
+                trace.append((time.monotonic() - started, sample_average(values)))
+        return measure_settle_time(trace, tolerance, window_s, max_s)
+
+    def restart_measure(self):
+        self.end_session()
+        self.begin_session()
+
+    def restore_voltage(self):
+        self.end_session()
+        try:
+            self.ppk2.set_source_voltage_mv(self.initial_mv)
+        except Exception:
+            pass
+        try:
+            self.ppk2.toggle_dut_power(self.restore_output)
+        except Exception:
+            pass
+
+
 class BattLabApp(ctk.CTk):
     def __init__(self, mock: bool = False, soc_dir: Optional[Path] = None,
                  theme: str = "dark", window_size: Optional[tuple[int, int]] = None,
@@ -209,6 +333,25 @@ class BattLabApp(ctk.CTk):
         self._info_hints = []
         self._compare_window = None
         self._about_window = None
+        # Discharge sweep state
+        self.sweep_thread = None
+        self.brownout_thread = None
+        self.sweep_cancel = None
+        self.brownout_cancel = None
+        self._active_sweep_adapter = None
+        self._sweep_prev_mode = "source"
+        self._sweep_prev_voltage_mv = 3700
+        self._sweep_prev_output_on = False
+        self._dut_output_on = False
+        self.sweep_busy = False
+        self._disconnect_waiting_for_sweep = False
+        self._disconnect_waiting_for_capture = False
+        self._closing_after_sweep = False
+        self._emergency_stop_requested = False
+        self.sweep_result = None
+        self.brownout_result = None
+        self.sweep_result_window = None
+        self._sweep_brownout_dialog = None
 
         self._build_ui()
         self._load_soc_profiles()
@@ -216,6 +359,18 @@ class BattLabApp(ctk.CTk):
         self._refresh_ports()
         self._poll_queue()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _set_operation_controls_enabled(self, enabled: bool):
+        """Prevent competing serial commands while capture/sweep owns the device."""
+        state = "normal" if enabled and not self._busy and not self.sweep_busy else "disabled"
+        for name in ("cap_active_btn", "cap_sleep_btn", "output_on_btn", "output_off_btn",
+                     "mode_seg", "sweep_start_btn"):
+            widget = getattr(self, name, None)
+            if widget is not None:
+                try:
+                    widget.configure(state=state)
+                except Exception:
+                    pass
 
     # ---------------- UI -----------------
     def _build_ui(self):
@@ -228,6 +383,7 @@ class BattLabApp(ctk.CTk):
         top = ctk.CTkFrame(self, fg_color=c["panel"], corner_radius=0, height=46)
         top.pack(side="top", fill="x")
         top.pack_propagate(False)
+        self.top_bar = top
 
         ctk.CTkLabel(top, text="BattLab PPK2", font=ctk.CTkFont(size=18, weight="bold"),
                      text_color=c["accent"]).pack(side="left", padx=12)
@@ -257,8 +413,9 @@ class BattLabApp(ctk.CTk):
                                       text_color=c["warn"], font=ctk.CTkFont(weight="bold"))
         self.sim_label.pack(side="left", padx=10)
 
-        ctk.CTkButton(top, text=STR["about"], width=90, height=26,
-                      command=self._show_about, **self.btn_outline).pack(side="right", padx=10)
+        self.about_button = ctk.CTkButton(top, text=STR["about"], width=90, height=26,
+                                          command=self._show_about, **self.btn_outline)
+        self.about_button.pack(side="right", padx=10)
 
         # Bottom status bar: packed BEFORE the expanding main area so it always
         # keeps its 28 px (otherwise at 1366x768 it gets pushed out of the window).
@@ -286,6 +443,7 @@ class BattLabApp(ctk.CTk):
         self._build_step1(left)
         self._build_step2(left)
         self._build_step3(left)
+        self._build_sweep(left)
 
         # Center plots
         center = ctk.CTkFrame(main, fg_color=c["bg"])
@@ -298,6 +456,7 @@ class BattLabApp(ctk.CTk):
         # Active plot
         act_frame = ctk.CTkFrame(center, fg_color=c["panel"], corner_radius=8)
         act_frame.grid(row=0, column=0, sticky="nsew", pady=(0, 6))
+        self.active_plot_frame = act_frame
         act_frame.grid_rowconfigure(1, weight=1)
         act_frame.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(act_frame, text=STR["active_chart"], font=ctk.CTkFont(weight="bold"),
@@ -315,6 +474,7 @@ class BattLabApp(ctk.CTk):
         # Sleep plot
         sl_frame = ctk.CTkFrame(center, fg_color=c["panel"], corner_radius=8)
         sl_frame.grid(row=1, column=0, sticky="nsew", pady=(0, 6))
+        self.sleep_plot_frame = sl_frame
         sl_frame.grid_rowconfigure(1, weight=1)
         sl_frame.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(sl_frame, text=STR["sleep_chart"], font=ctk.CTkFont(weight="bold"),
@@ -332,6 +492,7 @@ class BattLabApp(ctk.CTk):
         # SOC plot
         soc_frame = ctk.CTkFrame(center, fg_color=c["panel"], corner_radius=8)
         soc_frame.grid(row=2, column=0, sticky="nsew")
+        self.soc_plot_frame = soc_frame
         soc_frame.grid_rowconfigure(1, weight=1)
         soc_frame.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(soc_frame, text=STR["soc_chart"], font=ctk.CTkFont(weight="bold"),
@@ -384,6 +545,7 @@ class BattLabApp(ctk.CTk):
         body = self._section(parent, STR["step1"],
                              info_title=STR["dut_warning_title"],
                              info_text=STR["dut_warning_long"])
+        self.step1_frame = body.master
         body.grid_columnconfigure(1, weight=1)
 
         self.chem_var = ctk.StringVar(value="")
@@ -404,9 +566,16 @@ class BattLabApp(ctk.CTk):
                                            **self.combo_kw)
         self._row(body, STR["cells"], self.cells_combo, 2)
 
+        self.cells_parallel_var = ctk.StringVar(value="1")
+        self.cells_parallel_combo = ctk.CTkComboBox(
+            body, variable=self.cells_parallel_var, values=["1", "2", "3", "4"],
+            width=80, command=lambda _: self._on_battery_setting_changed(),
+            **self.combo_kw)
+        self._row(body, STR["cells_parallel"], self.cells_parallel_combo, 3)
+
         self.cutoff_var = ctk.StringVar(value="3.2")
         self.cutoff_entry = ctk.CTkEntry(body, textvariable=self.cutoff_var, **self.entry_kw)
-        self._row(body, STR["dut_cutoff"], self.cutoff_entry, 3)
+        self._row(body, STR["dut_cutoff"], self.cutoff_entry, 4)
         self.cutoff_entry.bind("<FocusOut>", lambda e: self._on_battery_setting_changed())
         self.cutoff_entry.bind("<Return>", lambda e: self._on_battery_setting_changed())
 
@@ -415,30 +584,34 @@ class BattLabApp(ctk.CTk):
             body, variable=self.vout_var, values=["0.8", "1.2", "1.5", "2.4", "3.0", "3.2",
                                                   "3.3", "3.6", "3.7", "4.2", "4.5", "5.0"],
             command=lambda _: None, **self.combo_kw)
-        self._row(body, STR["vout"], self.vout_combo, 4)
+        self._row(body, STR["vout"], self.vout_combo, 5)
 
         # Output controls
         btns = ctk.CTkFrame(body, fg_color="transparent")
-        btns.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(3, 1))
+        btns.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(3, 1))
+        self.output_buttons_frame = btns
         btns.grid_columnconfigure((0, 1), weight=1)
-        ctk.CTkButton(btns, text=STR["output_on"], height=26, command=self._output_on,
-                      **self.btn_green).grid(row=0, column=0, padx=2, sticky="ew")
-        ctk.CTkButton(btns, text=STR["output_off"], height=26, command=self._output_off,
-                      **self.btn_red).grid(row=0, column=1, padx=2, sticky="ew")
+        self.output_on_btn = ctk.CTkButton(btns, text=STR["output_on"], height=26,
+                                           command=self._output_on, **self.btn_green)
+        self.output_on_btn.grid(row=0, column=0, padx=2, sticky="ew")
+        self.output_off_btn = ctk.CTkButton(btns, text=STR["output_off"], height=26,
+                                            command=self._output_off, **self.btn_red)
+        self.output_off_btn.grid(row=0, column=1, padx=2, sticky="ew")
 
         self.output_on_capture_var = ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(body, text=STR["output_on_capture"], variable=self.output_on_capture_var,
                         checkbox_width=18, checkbox_height=18, font=self._f_label,
-                        **self.check_kw).grid(row=6, column=0, columnspan=2, sticky="w", pady=1)
+                        **self.check_kw).grid(row=7, column=0, columnspan=2, sticky="w", pady=1)
 
         note = ctk.CTkLabel(body, text=STR["no_shunt"], text_color=c["muted"], wraplength=320,
                             justify="left", anchor="w", font=self._f_small)
-        note.grid(row=7, column=0, columnspan=2, sticky="w", pady=(1, 0))
+        note.grid(row=8, column=0, columnspan=2, sticky="w", pady=(1, 0))
         ToolTip(note, "El Power Profiler Kit II cambia de rango automáticamente; por eso no se necesita ni existe selección de shunt como en el BattLab-One original.", c)
 
     def _build_step2(self, parent):
         c = self.colors
         body = self._section(parent, STR["step2"])
+        self.step2_frame = body.master
         body.grid_columnconfigure(1, weight=1)
 
         self.active_dur_var = ctk.StringVar(value="10")
@@ -483,6 +656,7 @@ class BattLabApp(ctk.CTk):
     def _build_step3(self, parent):
         c = self.colors
         body = self._section(parent, STR["step3"])
+        self.step3_frame = body.master
         body.grid_columnconfigure(1, weight=1)
 
         self.sleep_dur_var = ctk.StringVar(value="10")
@@ -514,8 +688,568 @@ class BattLabApp(ctk.CTk):
                       command=lambda: self._apply_selection_to_optimized("sleep"),
                       **self.btn_outline).grid(row=5, column=0, columnspan=2, sticky="ew", pady=(3, 0))
 
+    def _build_sweep(self, parent):
+        c = self.colors
+        body = self._section(parent, STR["step5"],
+                             info_title=STR["sweep_voltage_warning"],
+                             info_text=STR["sweep_voltage_warning"])
+        self.sweep_frame = body.master
+        body.grid_columnconfigure(1, weight=1)
+
+        self.sweep_mode_var = ctk.StringVar(value=STR["sweep_mode_stepped"])
+        mode_combo = ctk.CTkComboBox(
+            body, variable=self.sweep_mode_var,
+            values=[STR["sweep_mode_stepped"], STR["sweep_mode_fast"], STR["sweep_mode_ramp"]],
+            command=self._on_sweep_mode_change, **self.combo_kw)
+        self.sweep_mode_combo = mode_combo
+        self._row(body, STR["sweep_mode"], mode_combo, 0)
+
+        self.sweep_points_var = ctk.StringVar(value="8")
+        self.sweep_points_entry = ctk.CTkEntry(body, textvariable=self.sweep_points_var, **self.entry_kw)
+        self._row(body, STR["sweep_points"], self.sweep_points_entry, 1)
+
+        self.sweep_dist_var = ctk.StringVar(value=STR["sweep_distribution_uniform"])
+        dist_combo = ctk.CTkComboBox(
+            body, variable=self.sweep_dist_var,
+            values=[STR["sweep_distribution_uniform"], STR["sweep_distribution_cutoff"]],
+            **self.combo_kw)
+        self.sweep_distribution_combo = dist_combo
+        self._row(body, STR["sweep_distribution"], dist_combo, 2)
+
+        self.sweep_active_var = ctk.StringVar(value="1.0")
+        self.sweep_active_entry = ctk.CTkEntry(body, textvariable=self.sweep_active_var, **self.entry_kw)
+        self._row(body, STR["sweep_active_s"], self.sweep_active_entry, 3)
+        self.sweep_sleep_var = ctk.StringVar(value="3.0")
+        self.sweep_sleep_entry = ctk.CTkEntry(body, textvariable=self.sweep_sleep_var, **self.entry_kw)
+        self._row(body, STR["sweep_sleep_s"], self.sweep_sleep_entry, 4)
+        self.sweep_settle_var = ctk.StringVar(value="2.0")
+        self._row(body, STR["sweep_settle_s"],
+                  ctk.CTkEntry(body, textvariable=self.sweep_settle_var, **self.entry_kw), 5)
+        self.sweep_settle_max_var = ctk.StringVar(value="10.0")
+        self._row(body, STR["sweep_settle_max_s"],
+                  ctk.CTkEntry(body, textvariable=self.sweep_settle_max_var, **self.entry_kw), 6)
+        self.sweep_settle_auto_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(body, text=STR["sweep_settle_auto"], variable=self.sweep_settle_auto_var,
+                        checkbox_width=18, checkbox_height=18, font=self._f_label,
+                        **self.check_kw).grid(row=7, column=0, columnspan=2, sticky="w", pady=1)
+
+        self.sweep_real_sleep_var = ctk.StringVar(value="60")
+        self.sweep_real_sleep_entry = ctk.CTkEntry(body, textvariable=self.sweep_real_sleep_var, **self.entry_kw)
+        self._row(body, STR["sweep_real_sleep_s"], self.sweep_real_sleep_entry, 8)
+
+        self.sweep_drop_var = ctk.StringVar(value=STR["sweep_drop_peak"])
+        drop_combo = ctk.CTkComboBox(
+            body, variable=self.sweep_drop_var,
+            values=[STR["sweep_drop_peak"], STR["sweep_drop_avg"], STR["sweep_drop_none"]],
+            **self.combo_kw)
+        self._row(body, STR["sweep_drop"], drop_combo, 9)
+
+        self.ramp_start_var = ctk.StringVar(value="4.2")
+        self._row(body, STR["ramp_start_v"],
+                  ctk.CTkEntry(body, textvariable=self.ramp_start_var, **self.entry_kw), 10)
+        self.ramp_end_var = ctk.StringVar(value="3.2")
+        self._row(body, STR["ramp_end_v"],
+                  ctk.CTkEntry(body, textvariable=self.ramp_end_var, **self.entry_kw), 11)
+        self.ramp_speed_var = ctk.StringVar(value="25")
+        self._row(body, STR["ramp_speed"],
+                  ctk.CTkEntry(body, textvariable=self.ramp_speed_var, **self.entry_kw), 12)
+        self.ramp_max_step_var = ctk.StringVar(value="25")
+        self._row(body, STR["ramp_max_step"],
+                  ctk.CTkEntry(body, textvariable=self.ramp_max_step_var, **self.entry_kw), 13)
+        self.ramp_active_period_var = ctk.StringVar(value="1.0")
+        self._row(body, STR["ramp_active_period"],
+                  ctk.CTkEntry(body, textvariable=self.ramp_active_period_var, **self.entry_kw), 14)
+        self.ramp_restart_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(body, text=STR["ramp_restart"], variable=self.ramp_restart_var,
+                        checkbox_width=18, checkbox_height=18, font=self._f_label,
+                        **self.check_kw).grid(row=15, column=0, columnspan=2, sticky="w", pady=1)
+
+        ctk.CTkLabel(body, text=STR["sweep_voltage_warning"], text_color=c["warn"],
+                     wraplength=320, justify="left", anchor="w",
+                     font=self._f_small).grid(row=16, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        self.sweep_fast_note = ctk.CTkLabel(body, text="", text_color=c["warn"],
+                                            wraplength=320, justify="left", anchor="w",
+                                            font=self._f_small)
+        self.sweep_fast_note.grid(row=17, column=0, columnspan=2, sticky="w")
+
+        btns = ctk.CTkFrame(body, fg_color="transparent")
+        btns.grid(row=18, column=0, columnspan=2, sticky="ew", pady=(4, 1))
+        btns.grid_columnconfigure((0, 1), weight=1)
+        self.sweep_start_btn = ctk.CTkButton(btns, text=STR["sweep_start"], height=26,
+                                             command=self._start_sweep, **self.btn_primary)
+        self.sweep_start_btn.grid(row=0, column=0, padx=2, sticky="ew")
+        self.sweep_cancel_btn = ctk.CTkButton(btns, text=STR["sweep_cancel"], height=26,
+                                              command=self._stop_sweep, **self.btn_neutral)
+        self.sweep_cancel_btn.grid(row=0, column=1, padx=2, sticky="ew")
+        self.sweep_cancel_btn.configure(state="disabled")
+
+        self.sweep_progress = ctk.CTkProgressBar(body, **self.progress_kw)
+        self.sweep_progress.grid(row=19, column=0, columnspan=2, sticky="ew", pady=(4, 1))
+        self.sweep_progress.set(0)
+        self.sweep_progress_label = ctk.CTkLabel(body, text="", text_color=c["muted"],
+                                                 anchor="w", justify="left", font=self._f_small)
+        self.sweep_progress_label.grid(row=20, column=0, columnspan=2, sticky="w")
+
+        btns2 = ctk.CTkFrame(body, fg_color="transparent")
+        btns2.grid(row=21, column=0, columnspan=2, sticky="ew", pady=(3, 1))
+        btns2.grid_columnconfigure((0, 1), weight=1)
+        ctk.CTkButton(btns2, text=STR["sweep_results"], height=26,
+                      command=self._show_sweep_result, **self.btn_outline).grid(
+            row=0, column=0, padx=2, sticky="ew")
+        ctk.CTkButton(btns2, text=STR["sweep_brownout"], height=26,
+                      command=self._start_brownout, **self.btn_outline).grid(
+            row=0, column=1, padx=2, sticky="ew")
+
+        self.brownout_step_var = ctk.StringVar(value="50")
+        self._row(body, STR["brownout_step_mv"],
+                  ctk.CTkEntry(body, textvariable=self.brownout_step_var, **self.entry_kw), 22)
+        self.brownout_pause_var = ctk.StringVar(value="3")
+        self._row(body, STR["brownout_pause_s"],
+                  ctk.CTkEntry(body, textvariable=self.brownout_pause_var, **self.entry_kw), 23)
+        self.brownout_drop_var = ctk.StringVar(value="0.5")
+        self._row(body, STR["brownout_drop"],
+                  ctk.CTkEntry(body, textvariable=self.brownout_drop_var, **self.entry_kw), 24)
+
+        self.sweep_brownout_apply_btn = ctk.CTkButton(
+            body, text=STR["sweep_brownout_apply"], height=26,
+            command=self._apply_brownout_to_cutoff, **self.btn_outline)
+        self.sweep_brownout_apply_btn.grid(row=25, column=0, columnspan=2, sticky="ew", pady=(2, 0))
+        self.sweep_brownout_apply_btn.configure(state="disabled")
+        ctk.CTkButton(body, text=STR["sweep_emergency"], height=26,
+                      command=self._emergency_stop_sweep, **self.btn_red).grid(
+            row=26, column=0, columnspan=2, sticky="ew", pady=(2, 0))
+
+        self.sweep_summary_label = ctk.CTkLabel(body, text=STR["sweep_no_result"],
+                                                text_color=c["muted"], anchor="w",
+                                                justify="left", font=self._f_small, wraplength=320)
+        self.sweep_summary_label.grid(row=27, column=0, columnspan=2, sticky="w", pady=(3, 0))
+        self._update_sweep_estimate()
+
+    # ---------------- Discharge sweep -----------------
+    def _sweep_mode_key(self) -> str:
+        value = str(self.sweep_mode_var.get()).strip().lower()
+        if value == str(STR["sweep_mode_fast"]).lower():
+            return "fast"
+        if value == str(STR["sweep_mode_ramp"]).lower():
+            return "ramp"
+        return "stepped"
+
+    def _drop_key(self) -> str:
+        value = str(self.sweep_drop_var.get()).strip().lower()
+        if value == str(STR["sweep_drop_avg"]).lower():
+            return "average"
+        if value == str(STR["sweep_drop_none"]).lower():
+            return "none"
+        return "peak"
+
+    def _distribution_key(self) -> str:
+        value = str(self.sweep_dist_var.get()).strip().lower()
+        if value == str(STR["sweep_distribution_cutoff"]).lower():
+            return "near_cutoff"
+        return "uniform"
+
+    def _sweep_config(self) -> SweepConfig:
+        initial_mv = int(round(self._float(self.vout_var.get(), 3.7) * 1000.0))
+        sleep_capture = max(0.05, self._float(self.sweep_sleep_var.get(), 3.0))
+        return SweepConfig(
+            mode=self._sweep_mode_key(),
+            rated_capacity_mah=self._float(self.capacity_var.get(), 2600.0),
+            cutoff_v=self._float(self.cutoff_var.get(), 3.2),
+            cells_series=max(1, int(self._float(self.cells_var.get(), 1))),
+            cells_parallel=max(1, int(self._float(self.cells_parallel_var.get(), 1))),
+            num_points=max(2, int(self._float(self.sweep_points_var.get(), 8))),
+            active_capture_s=max(0.05, self._float(self.sweep_active_var.get(), 1.0)),
+            sleep_capture_s=sleep_capture,
+            settle_s=max(0.0, self._float(self.sweep_settle_var.get(), 2.0)),
+            settle_auto=bool(self.sweep_settle_auto_var.get()),
+            settle_max_s=max(0.1, self._float(self.sweep_settle_max_var.get(), 10.0)),
+            real_sleep_period_s=max(0.05, self._float(self.sweep_real_sleep_var.get(), 60.0)),
+            drop_criterion=self._drop_key(),
+            distribution=self._distribution_key(),
+            initial_voltage_mv=max(800, min(5000, initial_mv)),
+            fast_sleep_capture_s=sleep_capture,
+            ramp_start_v=self._float(self.ramp_start_var.get(), 4.2),
+            ramp_end_v=self._float(self.ramp_end_var.get(), 3.2),
+            ramp_speed_mv_s=abs(self._float(self.ramp_speed_var.get(), 25.0)),
+            ramp_max_step_mv=max(1.0, self._float(self.ramp_max_step_var.get(), 25.0)),
+            ramp_active_period_s=max(0.05, self._float(self.ramp_active_period_var.get(), 1.0)),
+            ramp_restart_each_step=bool(self.ramp_restart_var.get()),
+            brownout_step_mv=max(1, int(self._float(self.brownout_step_var.get(), 50))),
+            brownout_pause_s=max(0.1, self._float(self.brownout_pause_var.get(), 3.0)),
+            brownout_drop_ratio=max(0.01, min(0.99, self._float(self.brownout_drop_var.get(), 0.5))),
+        )
+
+    def _on_sweep_mode_change(self, _=None):
+        try:
+            self._update_sweep_estimate()
+        except Exception:
+            pass
+
+    def _update_sweep_estimate(self):
+        if self.sweep_busy:
+            return
+        try:
+            cfg = self._sweep_config()
+            if cfg.mode == "ramp":
+                start_mv = int(round(cfg.ramp_start_v * 1000.0))
+                end_mv = int(round(cfg.ramp_end_v * 1000.0))
+                seconds = estimate_ramp_seconds(
+                    start_mv, end_mv, cfg.ramp_speed_mv_s, cfg.ramp_restart_each_step,
+                    cfg.ramp_max_step_mv, cfg.settle_s)
+                recommended = recommended_max_speed_mv_s(
+                    cfg.ramp_active_period_s, cfg.ramp_max_step_mv)
+                note = f"Tiempo estimado: {seconds / 60.0:.1f} min"
+                extra = (STR["ramp_speed_warning"] if cfg.ramp_speed_mv_s > recommended else "")
+            else:
+                seconds = estimate_sweep_seconds(cfg, cfg.num_points)
+                note = f"{cfg.num_points} puntos · tiempo estimado: {seconds / 60.0:.1f} min"
+                extra = STR["sweep_fast_warning"] if cfg.mode == "fast" else ""
+            self.sweep_progress_label.configure(text=note)
+            self.sweep_fast_note.configure(text=extra)
+        except Exception:
+            self.sweep_progress_label.configure(text="")
+            self.sweep_fast_note.configure(text="")
+
+    def _sweep_summary_text(self, result) -> str:
+        if result is None:
+            return STR["sweep_no_result"]
+        lines = [
+            f"{STR['sweep_life_h']}: {fmt_num('life_h', result.life_hours)}   "
+            f"{STR['sweep_life_d']}: {fmt_num('life_d', result.life_days)}",
+            f"{STR['sweep_simple_h']}: {fmt_num('life_h', result.simple_life_hours)}   "
+            f"{STR['sweep_diff']}: {result.difference_percent:+.2f} %",
+        ]
+        if result.anomalies:
+            kinds = sorted({a.kind for a in result.anomalies})
+            lines.append(f"{STR['sweep_anomaly_list']}: " + ", ".join(kinds))
+        return "\n".join(lines)
+
+    def _prepare_sweep_device(self, config: SweepConfig) -> bool:
+        if not self._ensure_connected():
+            return False
+        try:
+            self._sweep_prev_mode = str(self.mode_var.get())
+            self._sweep_prev_voltage_mv = int(round(self._float(self.vout_var.get(), 3.7) * 1000))
+            self._sweep_prev_output_on = bool(
+                getattr(self.ppk2, "_dut_on", self._dut_output_on))
+            self._dut_output_on = self._sweep_prev_output_on
+            self.ppk2.use_source_meter()
+            self.ppk2.set_source_voltage_mv(config.initial_voltage_mv)
+            self.ppk2.toggle_dut_power(True)
+            self._dut_output_on = True
+            return True
+        except Exception as e:
+            messagebox.showerror(STR["sweep_error"], str(e))
+            self._restore_sweep_device()
+            return False
+
+    def _restore_sweep_device(self):
+        prev_mode = getattr(self, "_sweep_prev_mode", "source")
+        prev_mv = int(getattr(self, "_sweep_prev_voltage_mv", 3700))
+        prev_on = bool(getattr(self, "_sweep_prev_output_on", False))
+        try:
+            if str(prev_mode) == "ampere":
+                self.ppk2.use_ampere_meter()
+            else:
+                self.ppk2.use_source_meter()
+                self.ppk2.set_source_voltage_mv(prev_mv)
+        except Exception:
+            pass
+        try:
+            self.ppk2.toggle_dut_power(prev_on)
+            self._dut_output_on = prev_on
+        except Exception:
+            pass
+
+    def _sweep_thread_body(self, purpose: str, config: SweepConfig, event: threading.Event,
+                           path: Optional[Path]):
+        result_msg = None
+        terminal_msg = None
+        adapter = None
+        try:
+            if path is None:
+                raise ValueError(STR["sweep_no_profile"])
+            profile = load_soc_profile(path)
+
+            def progress(payload: dict):
+                nonlocal result_msg
+                msg = dict(payload)
+                if msg.get("type") == "done":
+                    result_msg = msg
+                    return
+                msg["module"] = "sweep"
+                self.msg_queue.put(msg)
+
+            adapter = _SweepDeviceAdapter(self.ppk2, config.initial_voltage_mv,
+                                          self._sweep_prev_output_on, event.is_set)
+            self._active_sweep_adapter = adapter
+            if purpose == "brownout":
+                result = run_brownout(
+                    adapter, config.initial_voltage_mv,
+                    step_mv=config.brownout_step_mv,
+                    pause_s=config.brownout_pause_s,
+                    drop_ratio=config.brownout_drop_ratio,
+                    capture_s=config.active_capture_s,
+                    cancel=event.is_set, progress=progress)
+                result_msg = {"type": "brownout_done", "result": result}
+            elif config.mode == "ramp":
+                run_ramp(config, profile, adapter, cancel=event.is_set, progress=progress)
+            else:
+                run_sweep(config, profile, adapter, cancel=event.is_set, progress=progress)
+        except SweepCancelled:
+            terminal_msg = {"module": "sweep", "type": "cancelled"}
+            result_msg = None
+        except Exception as e:
+            terminal_msg = {"module": "sweep", "type": "error",
+                            "error": f"{type(e).__name__}: {e}"}
+            result_msg = None
+        finally:
+            if adapter is not None:
+                try:
+                    adapter.restore_voltage()
+                except Exception:
+                    pass
+            self._active_sweep_adapter = None
+            self._restore_sweep_device()
+            if result_msg is not None:
+                result_msg["module"] = "sweep"
+                self.msg_queue.put(result_msg)
+            elif terminal_msg is not None:
+                self.msg_queue.put(terminal_msg)
+
+    def _start_sweep_thread(self, purpose: str, config: SweepConfig):
+        # Tk variables may only be read from the main thread.
+        path = self._current_profile_path()
+        event = threading.Event()
+        self.sweep_cancel = event
+        self.sweep_busy = True
+        self._set_operation_controls_enabled(False)
+        self.sweep_start_btn.configure(state="disabled")
+        self.sweep_cancel_btn.configure(state="normal")
+        self.sweep_progress.set(0)
+        self.sweep_progress_label.configure(text=STR["sweep_running"])
+        self.sweep_summary_label.configure(text=STR["sweep_running"])
+        self._set_status(STR["sweep_running"])
+        thread = threading.Thread(
+            target=self._sweep_thread_body, args=(purpose, config, event, path),
+            daemon=True, name=f"ppk2-{purpose}")
+        if purpose == "brownout":
+            self.brownout_thread = thread
+        else:
+            self.sweep_thread = thread
+        thread.start()
+
+    def _start_sweep(self):
+        self._clear_status()
+        if self.sweep_busy or self._busy:
+            messagebox.showinfo(STR["step5"], STR["sweep_busy"])
+            return
+        try:
+            config = self._sweep_config()
+        except Exception as e:
+            messagebox.showerror(STR["sweep_error"], str(e))
+            return
+        if not self._prepare_sweep_device(config):
+            return
+        self.brownout_result = None
+        self.sweep_brownout_apply_btn.configure(state="disabled")
+        self._start_sweep_thread("sweep", config)
+
+    def _stop_sweep(self):
+        self._clear_status()
+        if self.sweep_cancel is not None:
+            self.sweep_cancel.set()
+        self._set_status(STR["sweep_stopping"])
+
+    def _emergency_stop_sweep(self):
+        self._clear_status()
+        self._emergency_stop_requested = True
+        if self.sweep_cancel is not None:
+            self.sweep_cancel.set()
+        # The worker owns the serial connection during acquisition. Let it
+        # restore voltage/output in its finally block before reporting stopped.
+        self.sweep_progress_label.configure(text=STR["sweep_stopping"])
+        self._set_status(STR["sweep_stopping"])
+
+    def _start_brownout(self):
+        self._clear_status()
+        if self.sweep_busy or self._busy:
+            messagebox.showinfo(STR["sweep_brownout"], STR["sweep_busy"])
+            return
+        dialog = BrownoutConfirmDialog(
+            self, self.colors,
+            on_confirm=self._run_brownout_confirmed)
+        self._sweep_brownout_dialog = dialog
+
+    def _run_brownout_confirmed(self):
+        self._sweep_brownout_dialog = None
+        try:
+            config = self._sweep_config()
+        except Exception as e:
+            messagebox.showerror(STR["sweep_error"], str(e))
+            return
+        if not self._prepare_sweep_device(config):
+            return
+        self._start_sweep_thread("brownout", config)
+
+    def _apply_brownout_to_cutoff(self):
+        result = self.brownout_result
+        if result is None:
+            return
+        mv = result.last_stable_mv
+        self.cutoff_var.set(f"{mv / 1000.0:.2f}")
+        self._on_battery_setting_changed()
+        self._set_status(f"{STR['brownout_last_stable']}: {mv / 1000.0:.2f} V")
+
+    def _handle_sweep_msg(self, msg: dict):
+        mtype = msg.get("type")
+        if mtype == "start":
+            estimate = float(msg.get("estimated_s", 0.0))
+            total = int(msg.get("total_points", 0))
+            note = f"{STR['sweep_running']} · tiempo estimado: {estimate / 60.0:.1f} min"
+            if total:
+                note = f"0/{total} · " + note
+            self.sweep_progress_label.configure(text=note)
+            self._set_status(note)
+            for warning in (msg.get("warnings") or []):
+                self._set_status(str(warning))
+            return
+        if mtype == "point":
+            index = int(msg.get("index", 0)) + 1
+            total = max(1, int(msg.get("total", 1)))
+            self.sweep_progress.set(min(1.0, index / total))
+            soc = float(msg.get("soc", 0.0))
+            mv = int(msg.get("voltage_mv", 0))
+            current = float(msg.get("i_avg_ma", 0.0))
+            remaining = float(msg.get("remaining_s", 0.0)) / 60.0
+            self.sweep_progress_label.configure(
+                text=(f"{index}/{total} · SOC {soc:.1f} % · {mv} mV · {current:.3f} mA"
+                      f" · restante {remaining:.1f} min"))
+            return
+        if mtype == "ramp_progress":
+            pct = max(0.0, min(100.0, float(msg.get("percent", 0.0))))
+            remaining = float(msg.get("remaining_s", 0.0)) / 60.0
+            mv = int(msg.get("voltage_mv", 0))
+            current = float(msg.get("current_ma", 0.0))
+            self.sweep_progress.set(pct / 100.0)
+            self.sweep_progress_label.configure(
+                text=(f"{pct:.0f} % · {mv} mV · {current:.3f} mA"
+                      f" · restante {remaining:.1f} min"))
+            return
+        if mtype == "brownout_step":
+            mv = int(msg.get("voltage_mv", 0))
+            current = float(msg.get("current_ma", 0.0))
+            self.sweep_progress_label.configure(
+                text=f"{STR['brownout_progress']}: {mv} mV · {current:.3f} mA")
+            return
+        if mtype == "settle":
+            self._set_status(f"{STR['settle_progress']}: {float(msg.get('settle_s', 0.0)):.2f} s")
+            return
+        if mtype == "point_skipped":
+            reason = msg.get("reason", "")
+            self._set_status(
+                f"{STR['point_skipped_progress']} {float(msg.get('soc', 0.0)):.1f} % omitido: {reason}")
+            return
+        if mtype == "cancelled":
+            self.sweep_busy = False
+            self._set_operation_controls_enabled(True)
+            self.sweep_start_btn.configure(state="normal")
+            self.sweep_cancel_btn.configure(state="disabled")
+            emergency = self._emergency_stop_requested
+            self._emergency_stop_requested = False
+            label = STR["sweep_emergency_done"] if emergency else STR["sweep_cancelled"]
+            status = STR["sweep_emergency_status"] if emergency else STR["sweep_cancelled"]
+            self.sweep_progress_label.configure(text=label)
+            self._set_status(status)
+            return
+        if mtype == "error":
+            self.sweep_busy = False
+            self._set_operation_controls_enabled(True)
+            self.sweep_start_btn.configure(state="normal")
+            self.sweep_cancel_btn.configure(state="disabled")
+            messagebox.showerror(STR["sweep_error"], str(msg.get("error", "Error desconocido")))
+            self.sweep_progress_label.configure(text=STR["sweep_error"])
+            self._set_status(f"{STR['sweep_error']}: {msg.get('error')}")
+            return
+        if mtype == "done":
+            self.sweep_busy = False
+            self._set_operation_controls_enabled(True)
+            self.sweep_start_btn.configure(state="normal")
+            self.sweep_cancel_btn.configure(state="disabled")
+            self.sweep_progress.set(1.0)
+            self.sweep_result = msg.get("result")
+            self.sweep_summary_label.configure(text=self._sweep_summary_text(self.sweep_result))
+            self.sweep_progress_label.configure(text=STR["sweep_done"])
+            self._set_status(STR["sweep_done"])
+            return
+        if mtype == "brownout_done":
+            self.sweep_busy = False
+            self._set_operation_controls_enabled(True)
+            self.sweep_start_btn.configure(state="normal")
+            self.sweep_cancel_btn.configure(state="disabled")
+            self.sweep_progress.set(1.0)
+            self.brownout_result = msg.get("result")
+            self.sweep_brownout_apply_btn.configure(state="normal")
+            result = self.brownout_result
+            if result is not None:
+                stable_v = result.last_stable_mv / 1000.0
+                event_v = (result.event_mv / 1000.0) if result.event_mv is not None else DASH
+                text = (f"{STR['brownout_last_stable']}: {stable_v:.2f} V\n"
+                        f"{STR['brownout_event']}: {event_v} V ({result.reason})")
+                self.sweep_summary_label.configure(text=text)
+                self._set_status(f"{STR['brownout_last_stable']}: {stable_v:.2f} V")
+            return
+
+    def _close_sweep_result_window(self):
+        win = getattr(self, "sweep_result_window", None)
+        self.sweep_result_window = None
+        if win is not None:
+            try:
+                win.close()
+            except Exception:
+                pass
+
+    def _show_sweep_result(self):
+        self._clear_status()
+        if self.sweep_result is None:
+            messagebox.showinfo(STR["sweep_window_title"], STR["sweep_no_result"])
+            return
+        self._close_sweep_result_window()
+        self.sweep_result_window = SweepResultWindow(
+            self, self.colors, self.sweep_result, on_send=self._send_sweep_to_optimized)
+
+    def _send_sweep_to_optimized(self, result):
+        points = list(result.points or [])
+        if not points:
+            messagebox.showinfo(STR["sweep_window_title"], STR["sweep_no_result"])
+            return
+        avg_ma = (result.effective_capacity_mah / result.life_hours
+                  if result.life_hours > 0 else sum(p.i_avg_ma for p in points) / len(points))
+        # Use the integrated average in both phases so a later
+        # _recalc_optimized() reproduces exactly the same life.
+        values = {
+            "active_ma": avg_ma,
+            "active_s": result.config.active_capture_s,
+            "sleep_ma": avg_ma,
+            "sleep_s": max(0.01, result.config.real_sleep_period_s),
+            "cutoff_v": result.config.cutoff_v,
+            "eff_mah": result.effective_capacity_mah,
+            "avg_ma": avg_ma,
+            "life_h": result.life_hours,
+            "life_d": result.life_days,
+        }
+        for key, value in values.items():
+            self._set_opt(key, fmt_num(key, value))
+        self._optimized_applied = True
+        cap_h = None if self._cap_text("life_h") == "" else self._float(self._cap_text("life_h"), None)
+        cap_d = None if self._cap_text("life_d") == "" else self._float(self._cap_text("life_d"), None)
+        self._update_cards(cap_h=cap_h, cap_d=cap_d,
+                           opt_h=result.life_hours, opt_d=result.life_days)
+        self._set_status(STR["sweep_sent"])
+
     def _build_results(self, parent):
         c = self.colors
+        self.results_frame = parent
         parent.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(parent, text=STR["step4"], font=ctk.CTkFont(size=14, weight="bold"),
                      text_color=c["accent"]).grid(row=0, column=0, sticky="w", padx=10, pady=(8, 2))
@@ -523,6 +1257,7 @@ class BattLabApp(ctk.CTk):
         # Big life cards: Capturado / Optimizado, same width always (uniform + equal weight)
         cards = ctk.CTkFrame(parent, fg_color="transparent")
         cards.grid(row=1, column=0, sticky="ew", padx=8, pady=1)
+        self.life_cards_frame = cards
         cards.grid_columnconfigure(0, weight=1, uniform="life_cards")
         cards.grid_columnconfigure(1, weight=1, uniform="life_cards")
         cards.grid_rowconfigure(0, weight=1)
@@ -573,6 +1308,7 @@ class BattLabApp(ctk.CTk):
         # Buttons
         btns = ctk.CTkFrame(parent, fg_color="transparent")
         btns.grid(row=3, column=0, sticky="ew", padx=10, pady=(6, 2))
+        self.profile_actions_frame = btns
         btns.grid_columnconfigure((0, 1), weight=1)
         ctk.CTkButton(btns, text=STR["optimize"], height=26, command=self._optimize,
                       **self.btn_primary).grid(row=0, column=0, padx=2, pady=1, sticky="ew")
@@ -770,9 +1506,23 @@ class BattLabApp(ctk.CTk):
     def _toggle_connect(self):
         self._clear_status()
         if self.ppk2.is_connected():
+            if self.sweep_busy:
+                self._stop_sweep()
+                self._disconnect_waiting_for_sweep = True
+                self.connect_btn.configure(state="disabled")
+                self.after(100, self._disconnect_when_sweep_stops)
+                return
+            if self._busy:
+                self._disconnect_waiting_for_capture = True
+                self.connect_btn.configure(state="disabled")
+                self._stop_capture()
+                self._set_status("Deteniendo captura antes de desconectar...")
+                self.after(100, self._disconnect_when_capture_stops)
+                return
             try:
                 self.ppk2.disconnect()
             finally:
+                self._dut_output_on = False
                 self._set_connected(False)
                 self._set_status("PPK2 desconectado.")
             return
@@ -787,6 +1537,7 @@ class BattLabApp(ctk.CTk):
                 self.ppk2.use_source_meter()
                 self._apply_source_voltage()
                 self.ppk2.toggle_dut_power(False)
+                self._dut_output_on = False
             except Exception:
                 pass
             actual = getattr(self.ppk2, "port", port) or "PPK2"
@@ -832,6 +1583,7 @@ class BattLabApp(ctk.CTk):
         try:
             self._apply_source_voltage()
             self.ppk2.toggle_dut_power(True)
+            self._dut_output_on = True
             self._set_status(f"Salida DUT ON ({self.vout_var.get()} V)")
         except Exception as e:
             messagebox.showerror("Salida DUT", str(e))
@@ -842,6 +1594,7 @@ class BattLabApp(ctk.CTk):
             return
         try:
             self.ppk2.toggle_dut_power(False)
+            self._dut_output_on = False
             self._set_status("Salida DUT OFF")
         except Exception as e:
             messagebox.showerror("Salida DUT", str(e))
@@ -893,10 +1646,11 @@ class BattLabApp(ctk.CTk):
         if self.output_on_capture_var.get():
             self._apply_source_voltage()
             self.ppk2.toggle_dut_power(True)
+            self._dut_output_on = True
             self._set_status(f"Salida DUT ON ({self.vout_var.get()} V) para captura")
 
     def _start_capture(self, kind: str):
-        if self._busy:
+        if self._busy or self.sweep_busy:
             messagebox.showinfo("Captura", "Ya hay una captura en curso.")
             return
         if not self._ensure_connected():
@@ -954,6 +1708,7 @@ class BattLabApp(ctk.CTk):
         # New capture: previous selection on this plot is no longer valid.
         self._clear_selection(kind, status=False)
         self._busy = True
+        self._set_operation_controls_enabled(False)
         self._capture_kind = kind
         self.capture_thread = CaptureThread(self.ppk2, cfg, self.msg_queue)
         self.capture_thread.start()
@@ -987,7 +1742,46 @@ class BattLabApp(ctk.CTk):
             pass
         self._after_id = self.after(100, self._poll_queue)
 
+    def _sweep_worker_alive(self) -> bool:
+        return any(thread is not None and thread.is_alive()
+                   for thread in (self.sweep_thread, self.brownout_thread))
+
+    def _capture_worker_alive(self) -> bool:
+        return self.capture_thread is not None and self.capture_thread.is_alive()
+
+    def _disconnect_when_capture_stops(self):
+        if not self._disconnect_waiting_for_capture:
+            return
+        if self._capture_worker_alive() or self._busy:
+            self.after(100, self._disconnect_when_capture_stops)
+            return
+        self._disconnect_waiting_for_capture = False
+        try:
+            self.ppk2.disconnect()
+        finally:
+            self._dut_output_on = False
+            self._set_connected(False)
+            self.connect_btn.configure(state="normal")
+            self._set_status("PPK2 desconectado.")
+
+    def _disconnect_when_sweep_stops(self):
+        if not self._disconnect_waiting_for_sweep:
+            return
+        if self._sweep_worker_alive():
+            self.after(100, self._disconnect_when_sweep_stops)
+            return
+        self._disconnect_waiting_for_sweep = False
+        try:
+            self.ppk2.disconnect()
+        finally:
+            self._dut_output_on = False
+            self._set_connected(False)
+            self.connect_btn.configure(state="normal")
+            self._set_status("PPK2 desconectado.")
     def _handle_msg(self, msg: dict):
+        if msg.get("module") == "sweep":
+            self._handle_sweep_msg(msg)
+            return
         kind = getattr(self, "_capture_kind", None)
         mtype = msg.get("type")
         if mtype == "progress":
@@ -1025,6 +1819,10 @@ class BattLabApp(ctk.CTk):
             if kind in ("active", "sleep"):
                 self._show_previous_stats(kind)
                 self._restore_data_plot(kind)
+            self._set_operation_controls_enabled(True)
+            if not self.ppk2.is_connected():
+                self._dut_output_on = False
+                self._set_connected(False)
         elif mtype == "done":
             self._busy = False
             try:
@@ -1036,6 +1834,7 @@ class BattLabApp(ctk.CTk):
                 self._on_active_done(result)
             elif kind == "sleep":
                 self._on_sleep_done(result)
+            self._set_operation_controls_enabled(True)
             self._set_status("Captura completa.")
 
     def _show_previous_stats(self, kind: str):
@@ -1456,6 +2255,25 @@ class BattLabApp(ctk.CTk):
         if self.sleep_result is not None:
             x, y = self.sleep_result.decimated_for_plot(4000)
             data["sleep_decimated"] = {"t_s": x.tolist(), "i_ma": y.tolist()}
+        if self.sweep_result is not None:
+            data["sweep"] = self.sweep_result.to_dict()
+            summary = {
+                "sweep_life_h": self.sweep_result.life_hours,
+                "sweep_simple_h": self.sweep_result.simple_life_hours,
+                "sweep_diff": self.sweep_result.difference_percent,
+            }
+            data["captured"].update(summary)
+            data["optimized"].update(summary)
+        if self.brownout_result is not None:
+            result = self.brownout_result
+            data["brownout"] = {
+                "initial_mv": result.initial_mv,
+                "last_stable_mv": result.last_stable_mv,
+                "event_mv": result.event_mv,
+                "reason": result.reason,
+            }
+            for key in ("captured", "optimized"):
+                data[key]["sweep_brownout"] = result.last_stable_mv
         return data
 
     def _save_profile(self):
@@ -1507,6 +2325,8 @@ class BattLabApp(ctk.CTk):
                 self.capacity_var.set(str(b["rated_capacity_mah"]))
             if "cells" in b:
                 self.cells_var.set(str(int(float(b["cells"]))))
+            if "cells_parallel" in b:
+                self.cells_parallel_var.set(str(int(float(b["cells_parallel"]))))
             if "dut_cutoff_v" in b:
                 self.cutoff_var.set(str(b["dut_cutoff_v"]))
             if "source_voltage_v" in b:
@@ -1548,6 +2368,25 @@ class BattLabApp(ctk.CTk):
             self.sleep_plot.clear()
             self.sleep_plot.plot_line(x, y, color=self.colors["accent2"])
             self.sleep_plot.draw()
+        sweep_data = data.get("sweep")
+        self.sweep_result = sweep_result_from_dict(sweep_data) if sweep_data else None
+        try:
+            self.sweep_summary_label.configure(text=self._sweep_summary_text(self.sweep_result))
+        except Exception:
+            pass
+        brownout_data = data.get("brownout")
+        if brownout_data:
+            self.brownout_result = BrownoutResult(
+                initial_mv=int(brownout_data.get("initial_mv", 0)),
+                last_stable_mv=int(brownout_data.get("last_stable_mv", 0)),
+                event_mv=(int(brownout_data["event_mv"])
+                          if brownout_data.get("event_mv") is not None else None),
+                reason=str(brownout_data.get("reason", "")),
+            )
+            self.sweep_brownout_apply_btn.configure(state="normal")
+        else:
+            self.brownout_result = None
+            self.sweep_brownout_apply_btn.configure(state="disabled")
         self._update_soc_chart()
         # restore computed values/cards from loaded fields
         opt_life = parse_num(self._get_opt("life_h"))
@@ -1599,9 +2438,21 @@ class BattLabApp(ctk.CTk):
         p2 = filedialog.askopenfilename(title="Selecciona perfil B", filetypes=[("JSON", "*.json")], initialdir=str(self.user_data_dir))
         if not p2:
             return
+        def load_any(path):
+            data = load_profile(path)
+            if data.get("format") == "battlab-ppk2-sweep":
+                result = sweep_result_from_dict(data)
+                row = {
+                    "sweep_life_h": result.life_hours,
+                    "sweep_simple_h": result.simple_life_hours,
+                    "sweep_diff": result.difference_percent,
+                }
+                return {"captured": dict(row), "optimized": dict(row)}
+            return data
+
         try:
-            d1 = load_profile(p1)
-            d2 = load_profile(p2)
+            d1 = load_any(p1)
+            d2 = load_any(p2)
             self._close_compare_window()
             self._compare_window = CompareWindow(
                 self, self.colors, d1, d2,
@@ -1639,6 +2490,15 @@ class BattLabApp(ctk.CTk):
         self._clear_status()
         if self._busy:
             self._stop_capture()
+        if self.sweep_busy:
+            self._stop_sweep()
+        self.sweep_result = None
+        self.brownout_result = None
+        self.sweep_brownout_apply_btn.configure(state="disabled")
+        self.sweep_summary_label.configure(text=STR["sweep_no_result"])
+        self.sweep_progress.set(0)
+        self.sweep_progress_label.configure(text="")
+        self._close_sweep_result_window()
         self._optimized_applied = False
         self.active_result = None
         self.sleep_result = None
@@ -1664,9 +2524,12 @@ class BattLabApp(ctk.CTk):
         self._update_soc_chart()
         self._update_cards()
         self._set_stats_text(STR["stats_empty"])
+        self._update_sweep_estimate()
         self._set_status("Reiniciado.")
 
     def _on_close(self):
+        if self._closing_after_sweep:
+            return
         try:
             if self._status_after_id is not None:
                 self.after_cancel(self._status_after_id)
@@ -1675,14 +2538,41 @@ class BattLabApp(ctk.CTk):
         try:
             self._close_compare_window()
             self._close_about_window()
+            self._close_sweep_result_window()
+            dialog = getattr(self, "_sweep_brownout_dialog", None)
+            if dialog is not None:
+                self._sweep_brownout_dialog = None
+                dialog.cancel()
             for h in self._info_hints:
                 h.close()
         except Exception:
             pass
         try:
-            if self.capture_thread and self.capture_thread.is_alive():
+            if self._capture_worker_alive():
                 self.capture_thread.stop()
-                self.capture_thread.join(timeout=1.0)
+        except Exception:
+            pass
+        try:
+            if self.sweep_cancel is not None:
+                self.sweep_cancel.set()
+        except Exception:
+            pass
+        if self._sweep_worker_alive() or self._capture_worker_alive():
+            self._closing_after_sweep = True
+            self._set_status(STR["sweep_stopping"])
+            self.after(100, self._finish_close_after_sweep)
+            return
+        self._finish_close()
+
+    def _finish_close_after_sweep(self):
+        if self._sweep_worker_alive() or self._capture_worker_alive():
+            self.after(100, self._finish_close_after_sweep)
+            return
+        self._finish_close()
+
+    def _finish_close(self):
+        try:
+            self._restore_sweep_device()
         except Exception:
             pass
         try:

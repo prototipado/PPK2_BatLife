@@ -24,6 +24,10 @@ FIELD_FORMATS = {
     "life_h": ".2f",
     "life_d": ".2f",
     "cutoff_v": ".2f",
+    "sweep_life_h": ".2f",
+    "sweep_simple_h": ".2f",
+    "sweep_diff": ".2f",
+    "sweep_brownout": ".0f",
 }
 
 
