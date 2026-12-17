@@ -9,7 +9,7 @@ rem ==========================================================
 cd /d "%~dp0"
 
 set "APP_NAME=BattLab-PPK2"
-set "VENV_DIR=.venv-build"
+set "VENV_DIR=.venv-build-312"
 set "DIST_DIR=dist\%APP_NAME%"
 set "BUILD_LOG=%TEMP%\battlab_ppk2_build.log"
 
@@ -25,13 +25,19 @@ if errorlevel 1 (
     exit /b 1
   )
   py -3.12 --version >nul 2>nul
-  if errorlevel 1 (
-    echo ERROR: Python 3.12 is not registered with the py launcher.
-    echo Install Python 3.12/3.13 or add python.exe to PATH.
+  if not errorlevel 1 (
+    set "PYLAUNCH=py -3.12"
+    echo   python.exe not in PATH; using: !PYLAUNCH!
+  ) else if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" (
+    set PYLAUNCH="%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+    echo   py launcher has no registration; using installed Python 3.12 directly.
+  ) else if exist "%LOCALAPPDATA%\Programs\Python\Python313\python.exe" (
+    set PYLAUNCH="%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
+    echo   py launcher has no registration; using installed Python 3.13 directly.
+  ) else (
+    echo ERROR: Python 3.12 or 3.13 was not found in PATH, the py launcher, or LocalAppData.
     exit /b 1
   )
-  set "PYLAUNCH=py -3.12"
-  echo   python.exe not in PATH; using: !PYLAUNCH!
 )
 
 for /f "tokens=2 delims= " %%v in ('%PYLAUNCH% --version 2^>^&1') do set "PYVER=%%v"
@@ -59,6 +65,13 @@ if defined PYWARN (
 
 echo.
 echo [2/7] Creating/using build venv (%VENV_DIR%)...
+if exist "%VENV_DIR%\Scripts\python.exe" (
+  "%VENV_DIR%\Scripts\python.exe" --version >nul 2>nul
+  if errorlevel 1 (
+    echo   Existing build venv points to a missing Python; recreating it.
+    rmdir /s /q "%VENV_DIR%"
+  )
+)
 if not exist "%VENV_DIR%\Scripts\python.exe" (
   %PYLAUNCH% -m venv "%VENV_DIR%"
   if errorlevel 1 (
@@ -72,12 +85,7 @@ set "VPIP=%VENV_DIR%\Scripts\pip.exe"
 
 echo.
 echo [3/7] Installing dependencies...
-"%VPY%" -m pip install --upgrade pip >"%BUILD_LOG%" 2>&1
-if errorlevel 1 (
-  echo ERROR: pip upgrade failed. See %BUILD_LOG%
-  exit /b 1
-)
-"%VPIP%" install -r requirements.txt pyinstaller >>"%BUILD_LOG%" 2>&1
+"%VPIP%" install -r requirements.txt pyinstaller >"%BUILD_LOG%" 2>&1
 if errorlevel 1 (
   echo ERROR: Dependency install failed. See %BUILD_LOG%
   type "%BUILD_LOG%"
@@ -89,8 +97,22 @@ echo   PyInstaller %PYIVER% ready.
 
 echo.
 echo [4/7] Cleaning previous build...
-if exist build rmdir /s /q build
-if exist dist rmdir /s /q dist
+if exist build (
+  attrib -R "build\*" /S /D >nul 2>nul
+  rmdir /s /q build
+)
+if exist dist (
+  attrib -R "dist\*" /S /D >nul 2>nul
+  rmdir /s /q dist
+)
+if exist build (
+  echo ERROR: Could not clean the previous build directory.
+  exit /b 1
+)
+if exist dist (
+  echo ERROR: Could not clean the previous dist directory.
+  exit /b 1
+)
 
 echo.
 echo [5/7] Building with PyInstaller (onedir, windowed)...
@@ -144,7 +166,10 @@ rem Read version from core/version.py
 "%VPY%" -c "from core.version import __version__; print(__version__)" > "%TEMP%\bppk2_ver.txt"
 set /p APPVER=<"%TEMP%\bppk2_ver.txt"
 set "ZIPNAME=%APP_NAME%-v%APPVER%-win64.zip"
-if exist "dist\%ZIPNAME%" del /q "dist\%ZIPNAME%"
+if exist "dist\%ZIPNAME%" (
+  attrib -R "dist\%ZIPNAME%" >nul 2>nul
+  del /q "dist\%ZIPNAME%"
+)
 
 echo.
 echo Creating dist\%ZIPNAME% ...
