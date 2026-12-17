@@ -1032,10 +1032,13 @@ def analyze_ramp(
                                use_esr=str(config.drop_criterion).lower() not in ("none", "ninguna"))
         if soc < cutoff.soc_floor - 1e-6:
             continue
+        ocv_v, esr_ohm = interpolate_ocv_esr(profile, soc)
         kinds = sorted({kind for c in group for kind in anomaly_by_cycle.get(c.index, [])})
         points.append(SweepPoint(
             soc_percent=float(soc),
             voltage_mv=int(round(avg_v)),
+            ocv_v=float(ocv_v),
+            esr_ohm=float(esr_ohm),
             i_active_ma=float(active_i),
             i_sleep_ma=float(sleep_i),
             i_avg_ma=float(i_avg),
