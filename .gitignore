@@ -1,0 +1,15 @@
+# Artefactos generados / entornos locales
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.venv-*/
+build/
+dist/
+*.spec.bak
+
+# Temporales de Windows / editores
+Thumbs.db
+Desktop.ini
+*.tmp
+*.swp

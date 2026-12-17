@@ -1,0 +1,380 @@
+"""PPK2 hardware wrapper and a mock (FakePPK2) for development without hardware.
+
+Real implementation uses ppk2_api.PPK2_API (IRNAS) with pyserial.
+
+Verified API names from ppk2-api 0.9.2 (inspected source):
+  - PPK2_API(port)                          # takes serial port path
+  - PPK2_API.list_devices() -> [ports]      # static
+  - get_modifiers() -> bool/None            # read calibration from device
+  - use_source_meter() / use_ampere_meter()
+  - set_source_voltage(mV)                  # 800..5000 mV
+  - toggle_DUT_power("ON"|"OFF")
+  - start_measuring(); stop_measuring()
+  - get_data() -> bytes
+  - get_samples(buf) -> (samples_uA_list, raw_digital_bits_list)
+  - digital_channels(bits_list) -> 8-row matrix
+
+Samples are in microamps (uA) at ~100 kSPS.
+
+All methods are safe to call from a worker thread; the wrapper itself is not
+thread-safe beyond serial's own behaviour, so callers should serialize access.
+"""
+from __future__ import annotations
+
+import math
+import random
+import threading
+import time
+from dataclasses import dataclass
+from typing import Callable, List, Optional, Tuple
+
+
+SAMPLE_RATE_HZ = 100_000
+
+
+@dataclass
+class DeviceInfo:
+    port: str
+    description: str = ""
+
+
+class PPK2Error(RuntimeError):
+    pass
+
+
+class BasePPK2:
+    """Minimal interface used by the capture layer."""
+
+    def list_devices(self) -> List[DeviceInfo]:
+        raise NotImplementedError
+
+    def connect(self, port: Optional[str] = None) -> None:
+        raise NotImplementedError
+
+    def disconnect(self) -> None:
+        raise NotImplementedError
+
+    def is_connected(self) -> bool:
+        return False
+
+    def get_modifiers(self) -> bool:
+        return True
+
+    def use_source_meter(self) -> None:
+        raise NotImplementedError
+
+    def use_ampere_meter(self) -> None:
+        raise NotImplementedError
+
+    def set_source_voltage_mv(self, mv: int) -> None:
+        raise NotImplementedError
+
+    def toggle_dut_power(self, on: bool) -> None:
+        raise NotImplementedError
+
+    def start_measuring(self) -> None:
+        raise NotImplementedError
+
+    def stop_measuring(self) -> None:
+        raise NotImplementedError
+
+    def get_data(self) -> bytes:
+        raise NotImplementedError
+
+    def get_samples(self, buf: bytes) -> Tuple[List[float], List[int]]:
+        """Return (samples_uA, raw_digital_bits)."""
+        raise NotImplementedError
+
+
+class PPK2Hardware(BasePPK2):
+    """Real PPK2 device wrapper."""
+
+    def __init__(self):
+        self._api = None
+        self._port: Optional[str] = None
+        self._mode = "source"
+
+    def list_devices(self) -> List[DeviceInfo]:
+        try:
+            from ppk2_api.ppk2_api import PPK2_API  # type: ignore
+        except Exception as e:
+            raise PPK2Error(
+                "ppk2-api no está instalado. Instala con: pip install ppk2-api"
+            ) from e
+        try:
+            ports = PPK2_API.list_devices()
+        except Exception as e:
+            raise PPK2Error(f"No se pudo enumerar dispositivos PPK2: {e}") from e
+        return [DeviceInfo(port=p, description="PPK2") for p in ports]
+
+    def connect(self, port: Optional[str] = None) -> None:
+        from ppk2_api.ppk2_api import PPK2_API  # type: ignore
+
+        if port is None:
+            devices = self.list_devices()
+            if not devices:
+                raise PPK2Error("No se encontró ningún PPK2 conectado.")
+            port = devices[0].port
+
+        try:
+            self._api = PPK2_API(port, timeout=1)
+            self._port = port
+            ok = self._api.get_modifiers()
+            if ok is None:
+                # Some devices still work but metadata parsing failed
+                # keep going but warn via exception only if totally unusable
+                pass
+        except Exception as e:
+            self._api = None
+            self._port = None
+            raise PPK2Error(f"No se pudo conectar al PPK2 en {port}: {e}") from e
+
+    def disconnect(self) -> None:
+        if self._api is not None:
+            try:
+                try:
+                    self._api.stop_measuring()
+                except Exception:
+                    pass
+                try:
+                    self._api.toggle_DUT_power("OFF")
+                except Exception:
+                    pass
+            finally:
+                try:
+                    if getattr(self._api, "ser", None):
+                        self._api.ser.close()
+                except Exception:
+                    pass
+        self._api = None
+        self._port = None
+
+    def is_connected(self) -> bool:
+        return self._api is not None and getattr(self._api, "ser", None) is not None
+
+    @property
+    def port(self) -> Optional[str]:
+        return self._port
+
+    def _require(self):
+        if not self.is_connected():
+            raise PPK2Error("PPK2 no conectado.")
+
+    def get_modifiers(self) -> bool:
+        self._require()
+        r = self._api.get_modifiers()
+        return bool(r) if r is not None else False
+
+    def use_source_meter(self) -> None:
+        self._require()
+        self._api.use_source_meter()
+        self._mode = "source"
+
+    def use_ampere_meter(self) -> None:
+        self._require()
+        self._api.use_ampere_meter()
+        self._mode = "ampere"
+
+    def set_source_voltage_mv(self, mv: int) -> None:
+        self._require()
+        mv = int(max(800, min(5000, mv)))
+        self._api.set_source_voltage(mv)
+
+    def toggle_dut_power(self, on: bool) -> None:
+        self._require()
+        self._api.toggle_DUT_power("ON" if on else "OFF")
+
+    def start_measuring(self) -> None:
+        self._require()
+        self._api.start_measuring()
+
+    def stop_measuring(self) -> None:
+        self._require()
+        self._api.stop_measuring()
+
+    def get_data(self) -> bytes:
+        self._require()
+        return self._api.get_data()
+
+    def get_samples(self, buf: bytes) -> Tuple[List[float], List[int]]:
+        self._require()
+        samples, bits = self._api.get_samples(buf)
+        # Ensure plain python floats
+        return [float(s) for s in samples], list(bits or [])
+
+
+class FakePPK2(BasePPK2):
+    """Synthetic PPK2 that generates a realistic-ish current profile.
+
+    Active state: ~6 mA base between periodic radio bursts of 30-50 mA and a
+    higher boot spike (~60 mA decaying during the first 50 ms) right after
+    power-on. Currents are in uA (same as real API) and never go below 0.1 mA.
+    """
+
+    MIN_UA = 100.0      # 0.1 mA floor (never below 0.1 mA)
+    MAX_BURST_UA = 50000.0  # 50 mA ceiling for non-boot samples
+    BOOT_PEAK_UA = 60000.0  # 60 mA boot spike (higher than any burst)
+    BOOT_WIDTH_S = 0.05
+
+    def __init__(
+        self,
+        seed: int = 1,
+        burst_period_s: float = 1.0,
+        burst_width_s: float = 0.12,
+        burst_peak_ua: float = 45000.0,
+        burst_base_ua: float = 6000.0,
+        sleep_ua: float = 100.0,
+        boot_spike: bool = True,
+    ):
+        """
+        seed: RNG seed for reproducible noise.
+        burst_period_s / burst_width_s: period and width of the periodic radio bursts.
+        burst_peak_ua: nominal burst peak (uA); each burst varies ~0.72x..1.10x
+            around it so peaks land in the 30-50 mA range with the defaults.
+        burst_base_ua: active-state base current between bursts (uA), ~6 mA.
+        sleep_ua: baseline sleep current (uA) used when set_sleep_mode(True).
+        boot_spike: include a boot current spike in the first 50 ms after power-on.
+        """
+        self._connected = False
+        self._port = "MOCK"
+        self._mode = "source"
+        self._voltage_mv = 3600
+        self._dut_on = False
+        self._measuring = False
+        self._t0 = 0.0
+        self._rng = random.Random(seed)
+        self._lock = threading.Lock()
+        self._sample_cursor = 0  # samples generated since start
+        self._burst_period_s = max(0.01, float(burst_period_s))
+        self._burst_width_s = max(0.001, float(burst_width_s))
+        self._burst_peak_ua = float(burst_peak_ua)
+        self._burst_base_ua = max(self.MIN_UA, float(burst_base_ua))
+        self._sleep_ua = max(self.MIN_UA, float(sleep_ua))
+        self._boot_spike = bool(boot_spike)
+        self._sleep_mode = False  # mock-only: when True the DUT is in deep sleep (no bursts)
+
+    def list_devices(self) -> List[DeviceInfo]:
+        return [DeviceInfo(port="MOCK", description="FakePPK2 (simulación)")]
+
+    def connect(self, port: Optional[str] = None) -> None:
+        self._connected = True
+        self._port = port or "MOCK"
+
+    def disconnect(self) -> None:
+        self._measuring = False
+        self._dut_on = False
+        self._connected = False
+
+    def is_connected(self) -> bool:
+        return self._connected
+
+    @property
+    def port(self) -> Optional[str]:
+        return self._port
+
+    def use_source_meter(self) -> None:
+        self._mode = "source"
+
+    def use_ampere_meter(self) -> None:
+        self._mode = "ampere"
+
+    def set_source_voltage_mv(self, mv: int) -> None:
+        self._voltage_mv = int(max(800, min(5000, mv)))
+
+    def toggle_dut_power(self, on: bool) -> None:
+        self._dut_on = bool(on)
+        if not on:
+            # reset cursor so next ON gives a nice boot spike
+            self._sample_cursor = 0
+
+    def start_measuring(self) -> None:
+        if not self._connected:
+            raise PPK2Error("Mock no conectado")
+        self._measuring = True
+        self._t0 = time.time()
+
+    def stop_measuring(self) -> None:
+        self._measuring = False
+
+    def set_sleep_mode(self, enabled: bool = True) -> None:
+        """Mock-only helper: simulate the DUT entering deep sleep.
+
+        When enabled, the periodic radio bursts are suppressed and only the
+        ~sleep_ua baseline with a small amount of noise remains. The real PPK2
+        driver does not have this method; it exists so demos/tests can show a
+        realistic sleep capture. Default is False (normal mock profile).
+        """
+        self._sleep_mode = bool(enabled)
+
+    def _profile_ua(self, t_s: float) -> float:
+        """Current in uA for time t_s since DUT on."""
+        if not self._dut_on:
+            return self.MIN_UA
+        if self._sleep_mode:
+            # Deep sleep: ~sleep_ua baseline with small noise, never below 0.1 mA.
+            base = self._sleep_ua + self._rng.gauss(0, 8.0)
+            return max(self.MIN_UA, base)
+        # Boot: starts at BOOT_PEAK_UA and decays to the active base.
+        if self._boot_spike and t_s < self.BOOT_WIDTH_S:
+            boot_peak = max(self.BOOT_PEAK_UA, self._burst_base_ua + 30000.0)
+            base = self._burst_base_ua + (boot_peak - self._burst_base_ua) * (1.0 - t_s / self.BOOT_WIDTH_S)
+            return max(self.MIN_UA, base + self._rng.gauss(0, 200.0))
+        period = self._burst_period_s
+        burst_w = min(self._burst_width_s, period * 0.9)
+        burst_start = min(period / 2.0, max(0.0, period - burst_w))
+        burst_idx = int(t_s // period)
+        phase = t_s - burst_idx * period
+        if burst_start <= phase < burst_start + burst_w:
+            # Shaped burst; deterministic peak per burst -> 30-50 mA spread.
+            x = (phase - burst_start) / burst_w
+            envelope = math.sin(math.pi * x)
+            frac = (burst_idx * 0.61803398875) % 1.0
+            nominal_peak = self._burst_peak_ua * (0.72 + 0.38 * frac)
+            span = nominal_peak - self._burst_base_ua
+            base = self._burst_base_ua + span * envelope
+            # sub-bursts (same relative shape as the original mock)
+            base += 0.10 * nominal_peak * max(0.0, math.sin(2 * math.pi * x * 3)) * envelope
+            base += self._rng.gauss(0, 200.0)
+            return max(self.MIN_UA, min(self.MAX_BURST_UA, base))
+        # Between bursts: active-state base (~6 mA).
+        base = self._burst_base_ua + self._rng.gauss(0, 180.0)
+        return max(self.MIN_UA, min(self.MAX_BURST_UA, base))
+
+    def get_data(self) -> bytes:
+        """Return fake 'raw' bytes. We encode samples as float32 for the mock path.
+
+        The real API returns device-specific bytes parsed by get_samples().
+        For the mock we bypass get_samples parsing by using a sentinel format:
+        a header b"FAKE" followed by float32 little-endian microamp samples.
+        """
+        if not self._measuring:
+            return b""
+        # Generate chunks equivalent to ~10ms of data per poll to keep UI responsive
+        n = 1000  # 1000 samples = 10ms at 100kSPS
+        import struct
+        out = bytearray()
+        out += b"FAKE"
+        with self._lock:
+            start = self._sample_cursor
+            self._sample_cursor += n
+        for i in range(n):
+            t_s = (start + i) / SAMPLE_RATE_HZ
+            ua = self._profile_ua(t_s)
+            out += struct.pack("<f", float(ua))
+        # Simulate device pacing roughly
+        time.sleep(0.01)
+        return bytes(out)
+
+    def get_samples(self, buf: bytes) -> Tuple[List[float], List[int]]:
+        """Parse mock buffer produced by get_data()."""
+        import struct
+        if not buf:
+            return [], []
+        # Mock format
+        if buf.startswith(b"FAKE"):
+            payload = buf[4:]
+            n = len(payload) // 4
+            samples = list(struct.unpack("<" + "f" * n, payload[: n * 4]))
+            return samples, [0] * n
+        # Fallback: treat as real bytes (should not happen for mock)
+        return [], []

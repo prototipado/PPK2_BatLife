@@ -1,0 +1,155 @@
+@echo off
+setlocal EnableExtensions EnableDelayedExpansion
+
+rem ==========================================================
+rem  BattLab-PPK2 - build script (Windows)
+rem  Generates a distributable onedir package with PyInstaller
+rem ==========================================================
+
+cd /d "%~dp0"
+
+set "APP_NAME=BattLab-PPK2"
+set "VENV_DIR=.venv-build"
+set "DIST_DIR=dist\%APP_NAME%"
+set "BUILD_LOG=%TEMP%\battlab_ppk2_build.log"
+
+echo.
+echo [1/7] Checking Python...
+where python >nul 2>nul
+if errorlevel 1 (
+  echo ERROR: Python not found in PATH.
+  echo Install Python 3.12 or 3.13 and try again. Example: py -3.12 -m venv .venv-build
+  exit /b 1
+)
+
+for /f "tokens=2 delims= " %%v in ('python --version 2^>^&1') do set "PYVER=%%v"
+for /f "tokens=1,2 delims=." %%a in ("%PYVER%") do (
+  set "PYMAJOR=%%a"
+  set "PYMINOR=%%b"
+)
+echo   Python %PYVER% detected.
+
+rem PyInstaller 6.21.0 supports up to Python 3.14 officially in recent releases,
+rem but some hook/pkg combos can lag on very new Python versions. Warn on > 3.13.
+set "PYWARN="
+if "%PYMAJOR%"=="3" (
+  if %PYMINOR% GTR 13 set "PYWARN=1"
+)
+if defined PYWARN (
+  echo.
+  echo WARNING: Python %PYVER% is newer than the recommended 3.12/3.13 for PyInstaller builds.
+  echo If the build fails, install Python 3.12 or 3.13 and rerun using:
+  echo   py -3.12 -m venv .venv-build
+  echo   .venv-build\Scripts\python -m pip install -r requirements.txt pyinstaller
+  echo   .venv-build\Scripts\python -m PyInstaller BattLab-PPK2.spec --noconfirm --clean
+  echo.
+)
+
+echo.
+echo [2/7] Creating/using build venv (%VENV_DIR%)...
+if not exist "%VENV_DIR%\Scripts\python.exe" (
+  python -m venv "%VENV_DIR%"
+  if errorlevel 1 (
+    echo ERROR: Could not create virtual environment.
+    exit /b 1
+  )
+)
+
+set "VPY=%VENV_DIR%\Scripts\python.exe"
+set "VPIP=%VENV_DIR%\Scripts\pip.exe"
+
+echo.
+echo [3/7] Installing dependencies...
+"%VPY%" -m pip install --upgrade pip >"%BUILD_LOG%" 2>&1
+if errorlevel 1 (
+  echo ERROR: pip upgrade failed. See %BUILD_LOG%
+  exit /b 1
+)
+"%VPIP%" install -r requirements.txt pyinstaller >>"%BUILD_LOG%" 2>&1
+if errorlevel 1 (
+  echo ERROR: Dependency install failed. See %BUILD_LOG%
+  type "%BUILD_LOG%"
+  exit /b 1
+)
+
+for /f "delims=" %%p in ('"%VPY%" -m PyInstaller --version 2^>^&1') do set "PYIVER=%%p"
+echo   PyInstaller %PYIVER% ready.
+
+echo.
+echo [4/7] Cleaning previous build...
+if exist build rmdir /s /q build
+if exist dist rmdir /s /q dist
+
+echo.
+echo [5/7] Building with PyInstaller (onedir, windowed)...
+"%VPY%" -m PyInstaller "BattLab-PPK2.spec" --noconfirm --clean >>"%BUILD_LOG%" 2>&1
+if errorlevel 1 (
+  echo ERROR: PyInstaller build failed. Last lines:
+  echo -------------------------------------------------
+  powershell -NoProfile -Command "Get-Content -Path '%BUILD_LOG%' -Tail 60"
+  echo -------------------------------------------------
+  exit /b 1
+)
+
+if not exist "%DIST_DIR%\%APP_NAME%.exe" (
+  echo ERROR: Build finished but %DIST_DIR%\%APP_NAME%.exe was not found.
+  exit /b 1
+)
+
+echo.
+echo [6/7] Copying external resources next to the exe...
+if not exist "%DIST_DIR%\SOC_profiles" mkdir "%DIST_DIR%\SOC_profiles"
+xcopy /E /I /Y "SOC_profiles" "%DIST_DIR%\SOC_profiles" >nul
+copy /Y "LICENSE" "%DIST_DIR%\LICENSE" >nul
+copy /Y "README.md" "%DIST_DIR%\README.md" >nul
+
+if not exist "%DIST_DIR%\SOC_profiles\LiIon.csv" (
+  echo ERROR: SOC_profiles were not copied correctly.
+  exit /b 1
+)
+
+echo.
+echo [7/7] Smoke test (frozen exe, --mock --smoke-test)...
+set "SMOKE_DIR=%TEMP%\BattLab-PPK2-smoke"
+if exist "%SMOKE_DIR%" rmdir /s /q "%SMOKE_DIR%"
+mkdir "%SMOKE_DIR%"
+xcopy /E /I /Y "%DIST_DIR%" "%SMOKE_DIR%\%APP_NAME%" >nul
+
+pushd "%SMOKE_DIR%"
+"%SMOKE_DIR%\%APP_NAME%\%APP_NAME%.exe" --mock --smoke-test
+set "SMOKE_EXIT=%ERRORLEVEL%"
+popd
+
+if not "%SMOKE_EXIT%"=="0" (
+  echo ERROR: Smoke test failed with exit code %SMOKE_EXIT%.
+  echo The packaged exe did not start/exit cleanly from a different folder.
+  exit /b %SMOKE_EXIT%
+)
+
+echo   Smoke test OK (exit code 0).
+
+rem Read version from core/version.py
+"%VPY%" -c "from core.version import __version__; print(__version__)" > "%TEMP%\bppk2_ver.txt"
+set /p APPVER=<"%TEMP%\bppk2_ver.txt"
+set "ZIPNAME=%APP_NAME%-v%APPVER%-win64.zip"
+if exist "dist\%ZIPNAME%" del /q "dist\%ZIPNAME%"
+
+echo.
+echo Creating dist\%ZIPNAME% ...
+powershell -NoProfile -Command "Compress-Archive -Path 'dist\%APP_NAME%\*' -DestinationPath 'dist\%ZIPNAME%' -Force"
+if errorlevel 1 (
+  echo ERROR: Could not create zip.
+  exit /b 1
+)
+
+echo.
+echo ==========================================================
+echo BUILD OK
+echo   Python:      %PYVER%
+echo   PyInstaller: %PYIVER%
+echo   Output dir:  %DIST_DIR%\
+echo   Zip:         dist\%ZIPNAME%
+echo   Smoke test:  PASS (from %SMOKE_DIR%\%APP_NAME%)
+echo ==========================================================
+echo.
+exit /b 0
