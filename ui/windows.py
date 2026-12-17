@@ -327,11 +327,12 @@ class SweepResultWindow(ctk.CTkToplevel):
         ctk.CTkLabel(table_wrap, text=STR["sweep_summary"], font=ctk.CTkFont(weight="bold"),
                      text_color=colors["accent"]).grid(row=0, column=0, sticky="w", padx=10, pady=(5, 2))
         headers = (STR["tbl_soc"], STR["tbl_voltage"], STR["tbl_i_avg"],
+                   STR["tbl_i_active"], STR["tbl_i_sleep"],
                    STR["tbl_segment_h"], STR["tbl_cum_h"], STR["tbl_anomaly"])
         header_frame = ctk.CTkScrollableFrame(table_wrap, fg_color="transparent", height=150)
         header_frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
-        header_frame.grid_columnconfigure((0, 1, 2, 3, 4), weight=1)
-        header_frame.grid_columnconfigure(5, weight=2)
+        header_frame.grid_columnconfigure((0, 1, 2, 3, 4, 5, 6), weight=1)
+        header_frame.grid_columnconfigure(7, weight=2)
         hfont = ctk.CTkFont(size=11, weight="bold")
         for col, text in enumerate(headers):
             ctk.CTkLabel(header_frame, text=text, text_color=colors["muted"],
@@ -342,12 +343,14 @@ class SweepResultWindow(ctk.CTkToplevel):
                 f"{point.soc_percent:.1f}",
                 f"{point.voltage_mv}",
                 fmt_num("avg_ma", point.i_avg_ma),
+                fmt_num("avg_ma", point.i_active_ma),
+                fmt_num("avg_ma", point.i_sleep_ma),
                 fmt_num("life_h", point.segment_hours),
                 fmt_num("life_h", point.cumulative_hours),
                 ", ".join(point.anomalies) or "-",
             )
             for col, text in enumerate(values):
-                color = colors["danger"] if col == 5 and point.anomalies else colors["text"]
+                color = colors["danger"] if col == 7 and point.anomalies else colors["text"]
                 ctk.CTkLabel(header_frame, text=text, text_color=color, anchor="w",
                              font=ctk.CTkFont(size=11)).grid(row=row, column=col, sticky="ew",
                                                              padx=4, pady=1)
@@ -363,6 +366,8 @@ class SweepResultWindow(ctk.CTkToplevel):
             f"{STR['sweep_diff']}: {result.difference_percent:+.2f} %",
             f"{STR['tbl_eff_mah']}: {fmt_num('eff_mah', result.effective_capacity_mah)}   "
             f"I_ref: {fmt_num('avg_ma', result.i_ref_ma)} mA",
+            (f"I prom ponderada con {result.config.active_capture_s:g} s activa + "
+             f"{result.config.real_sleep_period_s:g} s sleep."),
         ]
         if result.anomalies:
             seen = []
@@ -403,7 +408,16 @@ class SweepResultWindow(ctk.CTkToplevel):
         ys = [p.i_avg_ma for p in points]
         self.iv_plot.clear()
         if xs:
-            self.iv_plot.plot_line(xs, ys, color=self.colors["accent"], linewidth=1.4)
+            self.iv_plot.plot_line(xs, ys, color=self.colors["accent"], linewidth=1.4,
+                                   label="I promedio ponderada")
+            self.iv_plot.plot_line(
+                xs, [p.i_active_ma for p in points], color=self.colors["accent2"],
+                linewidth=1.1, label="I activa",
+            )
+            self.iv_plot.plot_line(
+                xs, [p.i_sleep_ma for p in points], color=self.colors["warn"],
+                linewidth=1.1, label="I sleep",
+            )
             if result.anomalies:
                 ax, ay = [], []
                 for anomaly in result.anomalies:
@@ -411,6 +425,11 @@ class SweepResultWindow(ctk.CTkToplevel):
                     ax.append(anomaly.voltage_mv / 1000.0)
                     ay.append(nearest.i_avg_ma)
                 self.iv_plot.plot_points(ax, ay, color=self.colors["danger"], size=38)
+            legend = self.iv_plot.ax.legend(
+                loc="best", fontsize=7, facecolor=self.colors["panel"],
+                edgecolor=self.colors["grid"], labelcolor=self.colors["plot_fg"],
+            )
+            legend.get_frame().set_alpha(0.9)
         self.iv_plot.draw()
 
         self.life_plot.clear()

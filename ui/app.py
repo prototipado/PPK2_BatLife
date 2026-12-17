@@ -223,12 +223,19 @@ class _SweepDeviceAdapter:
         return data[skip: skip + target].tolist()
 
     def settle(self, seconds: float):
-        remaining = max(0.0, float(seconds))
-        while remaining > 0:
+        deadline = time.monotonic() + max(0.0, float(seconds))
+        while time.monotonic() < deadline:
             self._check_cancel()
-            step = min(0.05, remaining)
-            time.sleep(step)
-            remaining -= step
+            # Keep the USB stream drained while the output settles, otherwise
+            # the next capture can decode samples acquired at the prior voltage.
+            reader = getattr(self.ppk2, "read_samples", None)
+            if callable(reader):
+                reader()
+            else:
+                buf = self.ppk2.get_data()
+                if buf:
+                    self.ppk2.get_samples(buf)
+            time.sleep(min(0.005, max(0.0, deadline - time.monotonic())))
 
     def measure_settle(self, mv, max_s: float, tolerance: float, window_s: float):
         trace = []
@@ -908,7 +915,9 @@ class BattLabApp(ctk.CTk):
                 recommended = recommended_max_speed_mv_s(
                     cfg.ramp_active_period_s, cfg.ramp_max_step_mv)
                 note = f"Tiempo estimado: {seconds / 60.0:.1f} min"
-                extra = (STR["ramp_speed_warning"] if cfg.ramp_speed_mv_s > recommended else "")
+                extra = STR["ramp_continuous_note"]
+                if cfg.ramp_speed_mv_s > recommended:
+                    extra += " " + STR["ramp_speed_warning"]
             else:
                 seconds = estimate_sweep_seconds(cfg, cfg.num_points)
                 note = f"{cfg.num_points} puntos · tiempo estimado: {seconds / 60.0:.1f} min"

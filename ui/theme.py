@@ -143,6 +143,10 @@ STR = {
     "ramp_max_step": "Paso máx. (mV)",
     "ramp_active_period": "Período evento activo (s)",
     "ramp_restart": "Micro-pasos con stop/restart",
+    "ramp_continuous_note": (
+        "Rampa continua: no espera la estabilización entre voltajes. "
+        "Usa Escalonado para medir cada punto tras la espera configurada."
+    ),
     "ramp_speed_warning": (
         "La velocidad supera el máximo recomendado para el período del evento activo."
     ),
@@ -157,7 +161,7 @@ STR = {
     "brownout_event": "Voltaje con evento",
     "brownout_continue": "Continuar",
     "sweep_window_title": "Resultado del barrido",
-    "sweep_chart_iv": "I promedio vs V",
+    "sweep_chart_iv": "I promedio, activa y sleep vs V",
     "sweep_chart_life": "Vida acumulada vs SOC",
     "sweep_summary": "Resumen",
     "sweep_anomaly_list": "Anomalías detectadas",
@@ -179,6 +183,8 @@ STR = {
     "tbl_soc": "SOC (%)",
     "tbl_voltage": "V (mV)",
     "tbl_i_avg": "I prom (mA)",
+    "tbl_i_active": "I activa (mA)",
+    "tbl_i_sleep": "I sleep (mA)",
     "tbl_segment_h": "Tramo (h)",
     "tbl_cum_h": "Acumulado (h)",
     "tbl_anomaly": "Anomalías",
