@@ -877,6 +877,13 @@ def _mean(values: Sequence[float]) -> float:
     return sum(vals) / len(vals) if vals else 0.0
 
 
+def _weighted_mean(values: Sequence[float], weights: Sequence[float]) -> float:
+    pairs = [(float(v), max(0.0, float(w))) for v, w in zip(values, weights)
+             if math.isfinite(float(v)) and math.isfinite(float(w)) and float(w) > 0]
+    total = sum(w for _, w in pairs)
+    return sum(v * w for v, w in pairs) / total if total > 0 else 0.0
+
+
 def segment_cycles(
     trace: Sequence[Tuple[float, float, float]],
     threshold_ma: float = 1.0,
@@ -1009,32 +1016,63 @@ def analyze_ramp(
     if cutoff.warning:
         warnings.append(cutoff.warning)
 
-    # Group cycles into SOC bins, then build one SweepPoint per bin.
-    bins: Dict[int, List[Cycle]] = {}
+    # Use observed samples for ramp averages. Unlike stepped mode, the ramp
+    # does not capture a separate, intentional sleep window at each voltage;
+    # extrapolating every bin with the configured 1 s + 60 s duty cycle can
+    # turn brief read gaps during voltage updates into a fictitious sleep load.
+    sample_bins: Dict[int, List[Tuple[float, float, float]]] = {}
+    cycle_bins: Dict[int, List[Cycle]] = {}
     n_bins = max(2, int(config.num_points))
-    for cycle in cycles:
-        soc = soc_from_voltage(profile, cycle.avg_voltage_mv, i_ref_ma,
+    soc_span = max(1e-9, (100.0 - cutoff.soc_floor))
+
+    ordered_trace = sorted(
+        (float(row[0]), float(row[1]), float(row[2])) for row in trace
+        if len(row) >= 3 and all(math.isfinite(float(v)) for v in row[:3])
+    )
+    intervals = [max(0.0, b[0] - a[0]) for a, b in zip(ordered_trace, ordered_trace[1:])]
+    positive_intervals = sorted(dt for dt in intervals if dt > 0)
+    default_weight = positive_intervals[len(positive_intervals) // 2] if positive_intervals else 1.0
+    sample_weights = intervals + [default_weight]
+
+    def bin_for_voltage(voltage_mv: float) -> int:
+        soc = soc_from_voltage(profile, voltage_mv, i_ref_ma,
                                config.cells_series, config.cells_parallel,
-                               use_esr=str(config.drop_criterion).lower() not in ("none", "ninguna"))
-        bin_index = int(round((100.0 - soc) / max(1e-9, (100.0 - cutoff.soc_floor)) * n_bins))
-        bins.setdefault(max(0, min(n_bins, bin_index)), []).append(cycle)
+                               use_esr=str(config.drop_criterion).lower()
+                               not in ("none", "ninguna", "no", "false"))
+        idx = int(round((100.0 - soc) / soc_span * n_bins))
+        return max(0, min(n_bins, idx))
+
+    for row, weight in zip(ordered_trace, sample_weights):
+        sample_bins.setdefault(bin_for_voltage(row[1]), []).append((row[1], row[2], weight))
+
+    for cycle in cycles:
+        cycle_bins.setdefault(bin_for_voltage(cycle.avg_voltage_mv), []).append(cycle)
 
     points: List[SweepPoint] = []
-    for bin_index in sorted(bins, reverse=True):
-        group = bins[bin_index]
-        weight_total = sum(max(1e-9, c.duration_s) for c in group)
-        active_i = sum(c.i_active_ma * max(1e-9, c.duration_s) for c in group) / weight_total
-        sleep_i = sum(c.i_sleep_ma * max(1e-9, c.duration_s) for c in group) / weight_total
-        avg_v = sum(c.avg_voltage_mv * max(1e-9, c.duration_s) for c in group) / weight_total
-        i_avg = average_current_ma(active_i, config.active_capture_s,
-                                   sleep_i, config.real_sleep_period_s)
+    for bin_index in sorted(sample_bins, reverse=True):
+        group = sample_bins[bin_index]
+        voltages = [entry[0] for entry in group]
+        currents = [entry[1] for entry in group]
+        weights = [entry[2] for entry in group]
+        avg_v = _weighted_mean(voltages, weights)
+        i_avg = _weighted_mean(currents, weights)
+        active_entries = [(v, w) for v, w in zip(currents, weights)
+                          if v > config.cycle_threshold_ma]
+        sleep_entries = [(v, w) for v, w in zip(currents, weights)
+                         if v <= config.cycle_threshold_ma]
+        active_i = _weighted_mean([v for v, _ in active_entries], [w for _, w in active_entries])
+        # If no genuine below-threshold samples were observed, there is no
+        # sleep phase in this bin (for example, a resistor remains loaded).
+        sleep_i = (_weighted_mean([v for v, _ in sleep_entries], [w for _, w in sleep_entries])
+                   if sleep_entries else active_i)
         soc = soc_from_voltage(profile, avg_v, i_ref_ma, config.cells_series,
                                config.cells_parallel,
                                use_esr=str(config.drop_criterion).lower() not in ("none", "ninguna"))
         if soc < cutoff.soc_floor - 1e-6:
             continue
         ocv_v, esr_ohm = interpolate_ocv_esr(profile, soc)
-        kinds = sorted({kind for c in group for kind in anomaly_by_cycle.get(c.index, [])})
+        anomaly_cycles = cycle_bins.get(bin_index, [])
+        kinds = sorted({kind for c in anomaly_cycles for kind in anomaly_by_cycle.get(c.index, [])})
         points.append(SweepPoint(
             soc_percent=float(soc),
             voltage_mv=int(round(avg_v)),

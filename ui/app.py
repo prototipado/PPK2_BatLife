@@ -60,10 +60,19 @@ class ToolTip:
         self.text = text
         self.colors = colors or COLORS
         self.tip = None
-        widget.bind("<Enter>", self.show)
+        self._after_id = None
+        widget.bind("<Enter>", self._schedule)
         widget.bind("<Leave>", self.hide)
 
+    def _schedule(self, _=None):
+        if self.tip is None and self._after_id is None and self.text:
+            try:
+                self._after_id = self.widget.after(1000, self.show)
+            except Exception:
+                self._after_id = None
+
     def show(self, _=None):
+        self._after_id = None
         if self.tip or not self.text:
             return
         x = self.widget.winfo_rootx() + 18
@@ -83,6 +92,12 @@ class ToolTip:
             pass
 
     def hide(self, _=None):
+        if self._after_id is not None:
+            try:
+                self.widget.after_cancel(self._after_id)
+            except Exception:
+                pass
+            self._after_id = None
         if self.tip:
             try:
                 self.tip.destroy()
@@ -555,6 +570,7 @@ class BattLabApp(ctk.CTk):
         widget.grid(row=row, column=col * 2 + 1, sticky="ew", padx=padx, pady=pady)
         if tooltip:
             ToolTip(lbl, tooltip, self.colors)
+            ToolTip(widget, tooltip, self.colors)
         return lbl
 
     def _build_step1(self, parent):
@@ -719,11 +735,13 @@ class BattLabApp(ctk.CTk):
             values=[STR["sweep_mode_stepped"], STR["sweep_mode_fast"], STR["sweep_mode_ramp"]],
             command=self._on_sweep_mode_change, **self.combo_kw)
         self.sweep_mode_combo = mode_combo
-        self._row(body, STR["sweep_mode"], mode_combo, 0)
+        self._row(body, STR["sweep_mode"], mode_combo, 0,
+                  tooltip="Escalonado mide cada voltaje tras esperar; Rápido reduce el tiempo de captura y extrapola; Rampa cambia el voltaje continuamente sin estabilizar cada punto.")
 
         self.sweep_points_var = ctk.StringVar(value="8")
         self.sweep_points_entry = ctk.CTkEntry(body, textvariable=self.sweep_points_var, **self.entry_kw)
-        self._row(body, STR["sweep_points"], self.sweep_points_entry, 1)
+        self._row(body, STR["sweep_points"], self.sweep_points_entry, 1,
+                  tooltip="Cantidad de niveles SOC que se usan para construir la curva y estimar la vida. En modo Rampa, agrupa las muestras medidas en esa cantidad de tramos.")
 
         self.sweep_dist_var = ctk.StringVar(value=STR["sweep_distribution_uniform"])
         dist_combo = ctk.CTkComboBox(
@@ -731,55 +749,73 @@ class BattLabApp(ctk.CTk):
             values=[STR["sweep_distribution_uniform"], STR["sweep_distribution_cutoff"]],
             **self.combo_kw)
         self.sweep_distribution_combo = dist_combo
-        self._row(body, STR["sweep_distribution"], dist_combo, 2)
+        self._row(body, STR["sweep_distribution"], dist_combo, 2,
+                  tooltip="Uniforme reparte los puntos por igual en SOC. Cerca del corte concentra puntos en la zona final de descarga.")
 
         self.sweep_active_var = ctk.StringVar(value="1.0")
         self.sweep_active_entry = ctk.CTkEntry(body, textvariable=self.sweep_active_var, **self.entry_kw)
-        self._row(body, STR["sweep_active_s"], self.sweep_active_entry, 3)
+        self._row(body, STR["sweep_active_s"], self.sweep_active_entry, 3,
+                  tooltip="Tiempo de captura usado para medir la corriente durante actividad. Se usa junto con el período de reposo real para calcular I promedio.")
         self.sweep_sleep_var = ctk.StringVar(value="3.0")
         self.sweep_sleep_entry = ctk.CTkEntry(body, textvariable=self.sweep_sleep_var, **self.entry_kw)
-        self._row(body, STR["sweep_sleep_s"], self.sweep_sleep_entry, 4)
+        self._row(body, STR["sweep_sleep_s"], self.sweep_sleep_entry, 4,
+                  tooltip="Tiempo que la app captura corriente en reposo. En modo Rápido se usa una captura corta y el cálculo conserva el período de reposo real indicado abajo.")
         self.sweep_settle_var = ctk.StringVar(value="2.0")
         self._row(body, STR["sweep_settle_s"],
-                  ctk.CTkEntry(body, textvariable=self.sweep_settle_var, **self.entry_kw), 5)
+                  ctk.CTkEntry(body, textvariable=self.sweep_settle_var, **self.entry_kw), 5,
+                  tooltip="Espera fija después de cambiar el voltaje y antes de medir. Se aplica a Escalonado y a los micro-pasos con reinicio; la rampa continua no espera.")
         self.sweep_settle_max_var = ctk.StringVar(value="10.0")
         self._row(body, STR["sweep_settle_max_s"],
-                  ctk.CTkEntry(body, textvariable=self.sweep_settle_max_var, **self.entry_kw), 6)
+                  ctk.CTkEntry(body, textvariable=self.sweep_settle_max_var, **self.entry_kw), 6,
+                  tooltip="Límite de espera cuando está activa la estabilización automática. Si no se estabiliza antes, la app mide al llegar a este tiempo.")
         self.sweep_settle_auto_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(body, text=STR["sweep_settle_auto"], variable=self.sweep_settle_auto_var,
-                        checkbox_width=18, checkbox_height=18, font=self._f_label,
-                        **self.check_kw).grid(row=7, column=0, columnspan=2, sticky="w", pady=1)
+        settle_auto_check = ctk.CTkCheckBox(
+            body, text=STR["sweep_settle_auto"], variable=self.sweep_settle_auto_var,
+            checkbox_width=18, checkbox_height=18, font=self._f_label, **self.check_kw)
+        settle_auto_check.grid(row=7, column=0, columnspan=2, sticky="w", pady=1)
+        ToolTip(settle_auto_check,
+                "Mide la variación de corriente y espera hasta que quede dentro de la tolerancia, o hasta alcanzar el máximo de espera.", c)
 
         self.sweep_real_sleep_var = ctk.StringVar(value="60")
         self.sweep_real_sleep_entry = ctk.CTkEntry(body, textvariable=self.sweep_real_sleep_var, **self.entry_kw)
-        self._row(body, STR["sweep_real_sleep_s"], self.sweep_real_sleep_entry, 8)
+        self._row(body, STR["sweep_real_sleep_s"], self.sweep_real_sleep_entry, 8,
+                  tooltip="Duración real de reposo que representa el dispositivo. Se usa para ponderar I promedio aunque la app mida el reposo durante menos tiempo.")
 
         self.sweep_drop_var = ctk.StringVar(value=STR["sweep_drop_peak"])
         drop_combo = ctk.CTkComboBox(
             body, variable=self.sweep_drop_var,
             values=[STR["sweep_drop_peak"], STR["sweep_drop_avg"], STR["sweep_drop_none"]],
             **self.combo_kw)
-        self._row(body, STR["sweep_drop"], drop_combo, 9)
+        self._row(body, STR["sweep_drop"], drop_combo, 9,
+                  tooltip="Criterio para estimar la caída de tensión por ESR: pico usa el máximo, promedio usa la media y ninguna no aplica corrección.")
 
         self.ramp_start_var = ctk.StringVar(value="4.2")
         self._row(body, STR["ramp_start_v"],
-                  ctk.CTkEntry(body, textvariable=self.ramp_start_var, **self.entry_kw), 10)
+                  ctk.CTkEntry(body, textvariable=self.ramp_start_var, **self.entry_kw), 10,
+                  tooltip="Voltaje en el que empieza la rampa continua.")
         self.ramp_end_var = ctk.StringVar(value="3.2")
         self._row(body, STR["ramp_end_v"],
-                  ctk.CTkEntry(body, textvariable=self.ramp_end_var, **self.entry_kw), 11)
+                  ctk.CTkEntry(body, textvariable=self.ramp_end_var, **self.entry_kw), 11,
+                  tooltip="Voltaje final de la rampa. El barrido termina al alcanzarlo.")
         self.ramp_speed_var = ctk.StringVar(value="5")
         self._row(body, STR["ramp_speed"],
-                  ctk.CTkEntry(body, textvariable=self.ramp_speed_var, **self.entry_kw), 12)
+                  ctk.CTkEntry(body, textvariable=self.ramp_speed_var, **self.entry_kw), 12,
+                  tooltip="Cuánto cambia el voltaje por segundo. A 1 mV/s, una rampa de 1 V tarda 16 min 40 s; a 5 mV/s tarda 3 min 20 s.")
         self.ramp_max_step_var = ctk.StringVar(value="25")
         self._row(body, STR["ramp_max_step"],
-                  ctk.CTkEntry(body, textvariable=self.ramp_max_step_var, **self.entry_kw), 13)
+                  ctk.CTkEntry(body, textvariable=self.ramp_max_step_var, **self.entry_kw), 13,
+                  tooltip="No fija el incremento real de la rampa. Es el cambio máximo recomendado por período activo y ayuda a calcular el tamaño de los bloques de lectura. La salida se programa en mV enteros; a 1 mV/s cambia 1 mV por segundo.")
         self.ramp_active_period_var = ctk.StringVar(value="1.0")
         self._row(body, STR["ramp_active_period"],
-                  ctk.CTkEntry(body, textvariable=self.ramp_active_period_var, **self.entry_kw), 14)
+                  ctk.CTkEntry(body, textvariable=self.ramp_active_period_var, **self.entry_kw), 14,
+                  tooltip="Período del evento activo esperado. Junto con Paso máx. calcula la velocidad máxima recomendada; no controla la duración de captura.")
         self.ramp_restart_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(body, text=STR["ramp_restart"], variable=self.ramp_restart_var,
-                        checkbox_width=18, checkbox_height=18, font=self._f_label,
-                        **self.check_kw).grid(row=15, column=0, columnspan=2, sticky="w", pady=1)
+        ramp_restart_check = ctk.CTkCheckBox(
+            body, text=STR["ramp_restart"], variable=self.ramp_restart_var,
+            checkbox_width=18, checkbox_height=18, font=self._f_label, **self.check_kw)
+        ramp_restart_check.grid(row=15, column=0, columnspan=2, sticky="w", pady=1)
+        ToolTip(ramp_restart_check,
+                "Detiene y vuelve a iniciar la medición en cada cambio de voltaje. Puede ayudar con dispositivos que no toleran cambios mientras miden, pero hace la rampa más lenta.", c)
 
         ctk.CTkLabel(body, text=STR["sweep_voltage_warning"], text_color=c["warn"],
                      wraplength=320, justify="left", anchor="w",
@@ -819,13 +855,16 @@ class BattLabApp(ctk.CTk):
 
         self.brownout_step_var = ctk.StringVar(value="50")
         self._row(body, STR["brownout_step_mv"],
-                  ctk.CTkEntry(body, textvariable=self.brownout_step_var, **self.entry_kw), 22)
+                  ctk.CTkEntry(body, textvariable=self.brownout_step_var, **self.entry_kw), 22,
+                  tooltip="Tamaño de cada reducción de voltaje durante la búsqueda de brownout.")
         self.brownout_pause_var = ctk.StringVar(value="3")
         self._row(body, STR["brownout_pause_s"],
-                  ctk.CTkEntry(body, textvariable=self.brownout_pause_var, **self.entry_kw), 23)
+                  ctk.CTkEntry(body, textvariable=self.brownout_pause_var, **self.entry_kw), 23,
+                  tooltip="Tiempo de espera en cada nivel antes de comprobar si el dispositivo sigue funcionando.")
         self.brownout_drop_var = ctk.StringVar(value="0.5")
         self._row(body, STR["brownout_drop"],
-                  ctk.CTkEntry(body, textvariable=self.brownout_drop_var, **self.entry_kw), 24)
+                  ctk.CTkEntry(body, textvariable=self.brownout_drop_var, **self.entry_kw), 24,
+                  tooltip="Caída relativa de corriente que se considera indicio de brownout. 0,5 representa una caída del 50 % respecto al nivel estable.")
 
         self.sweep_brownout_apply_btn = ctk.CTkButton(
             body, text=STR["sweep_brownout_apply"], height=26,

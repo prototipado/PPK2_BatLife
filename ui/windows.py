@@ -307,6 +307,17 @@ class SweepResultWindow(ctk.CTkToplevel):
                                colors=colors, figsize=(5.2, 2.8), save_name="barrido_iv")
         self.iv_plot.widget.grid(row=1, column=0, sticky="nsew", padx=6)
         self.iv_plot.get_toolbar().grid(row=2, column=0, sticky="w", padx=6, pady=(2, 4))
+        iv_note = (
+            "I prom es la media temporal observada durante la rampa."
+            if result.mode == "ramp" else
+            "I prom pondera I activa y reposo con los tiempos configurados."
+        )
+        ctk.CTkLabel(
+            iv_frame,
+            text=iv_note + " Los puntos rojos son alertas detectadas, no muestras adicionales.",
+            text_color=colors["muted"], justify="left", anchor="w", wraplength=540,
+            font=ctk.CTkFont(size=9),
+        ).grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 5))
 
         life_frame = ctk.CTkFrame(plots, fg_color=colors["panel"], corner_radius=8)
         life_frame.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
@@ -318,6 +329,12 @@ class SweepResultWindow(ctk.CTkToplevel):
                                  colors=colors, figsize=(5.2, 2.8), save_name="barrido_vida")
         self.life_plot.widget.grid(row=1, column=0, sticky="nsew", padx=6)
         self.life_plot.get_toolbar().grid(row=2, column=0, sticky="w", padx=6, pady=(2, 4))
+        ctk.CTkLabel(
+            life_frame,
+            text="Suma las horas estimadas al descargar entre puntos SOC. El marcador señala el último SOC medido; pocos puntos indican que se cubrió poco rango.",
+            text_color=colors["muted"], justify="left", anchor="w", wraplength=540,
+            font=ctk.CTkFont(size=9),
+        ).grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 5))
 
         # Table
         table_wrap = ctk.CTkFrame(self, fg_color=colors["panel"], corner_radius=8)
@@ -366,8 +383,10 @@ class SweepResultWindow(ctk.CTkToplevel):
             f"{STR['sweep_diff']}: {result.difference_percent:+.2f} %",
             f"{STR['tbl_eff_mah']}: {fmt_num('eff_mah', result.effective_capacity_mah)}   "
             f"I_ref: {fmt_num('avg_ma', result.i_ref_ma)} mA",
-            (f"I prom ponderada con {result.config.active_capture_s:g} s activa + "
-             f"{result.config.real_sleep_period_s:g} s sleep."),
+            ("I prom = promedio temporal observado en la rampa."
+             if result.mode == "ramp" else
+             (f"I prom ponderada con {result.config.active_capture_s:g} s activa + "
+              f"{result.config.real_sleep_period_s:g} s sleep.")),
         ]
         if result.anomalies:
             seen = []
@@ -423,8 +442,10 @@ class SweepResultWindow(ctk.CTkToplevel):
                 for anomaly in result.anomalies:
                     nearest = min(points, key=lambda p: abs(p.voltage_mv - anomaly.voltage_mv))
                     ax.append(anomaly.voltage_mv / 1000.0)
-                    ay.append(nearest.i_avg_ma)
-                self.iv_plot.plot_points(ax, ay, color=self.colors["danger"], size=38)
+                    ay.append(nearest.i_sleep_ma if anomaly.kind == "sleep_level"
+                              else nearest.i_active_ma)
+                self.iv_plot.plot_points(ax, ay, color=self.colors["danger"], size=38,
+                                         label="Alerta detectada")
             legend = self.iv_plot.ax.legend(
                 loc="best", fontsize=7, facecolor=self.colors["panel"],
                 edgecolor=self.colors["grid"], labelcolor=self.colors["plot_fg"],
@@ -436,9 +457,16 @@ class SweepResultWindow(ctk.CTkToplevel):
         if points:
             socs = [p.soc_percent for p in points]
             hours = [p.cumulative_hours for p in points]
-            self.life_plot.plot_line(socs, hours, color=self.colors["accent2"], linewidth=1.4)
+            self.life_plot.plot_line(socs, hours, color=self.colors["accent2"], linewidth=1.4,
+                                     label="Vida acumulada estimada")
             self.life_plot.plot_points([socs[-1]], [hours[-1]],
-                                       color=self.colors["accent"], size=26)
+                                       color=self.colors["accent"], size=26,
+                                       label="Último SOC medido")
+            legend = self.life_plot.ax.legend(
+                loc="best", fontsize=7, facecolor=self.colors["panel"],
+                edgecolor=self.colors["grid"], labelcolor=self.colors["plot_fg"],
+            )
+            legend.get_frame().set_alpha(0.9)
         self.life_plot.draw()
 
     def _save_json(self):
