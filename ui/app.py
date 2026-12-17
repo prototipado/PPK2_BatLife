@@ -51,7 +51,7 @@ from core.version import __version__
 
 from .plots import MplPlot
 from .theme import COLORS, LIGHT_COLORS, STR
-from .windows import AboutWindow, BrownoutConfirmDialog, CompareWindow, SweepResultWindow
+from .windows import AboutWindow, BrownoutConfirmDialog, CompareWindow, HelpWindow, SweepResultWindow
 
 
 class ToolTip:
@@ -365,6 +365,7 @@ class BattLabApp(ctk.CTk):
         self._info_hints = []
         self._compare_window = None
         self._about_window = None
+        self._help_window = None
         # Discharge sweep state
         self.sweep_thread = None
         self.brownout_thread = None
@@ -448,6 +449,9 @@ class BattLabApp(ctk.CTk):
         self.about_button = ctk.CTkButton(top, text=STR["about"], width=90, height=26,
                                           command=self._show_about, **self.btn_outline)
         self.about_button.pack(side="right", padx=10)
+        self.help_button = ctk.CTkButton(top, text=STR["help"], width=72, height=26,
+                                         command=self._show_help, **self.btn_outline)
+        self.help_button.pack(side="right", padx=(0, 2))
 
         # Bottom status bar: packed BEFORE the expanding main area so it always
         # keeps its 28 px (otherwise at 1366x768 it gets pushed out of the window).
@@ -2658,6 +2662,19 @@ class BattLabApp(ctk.CTk):
             except Exception:
                 pass
 
+    def _show_help(self):
+        self._close_help_window()
+        self._help_window = HelpWindow(self, self.colors)
+
+    def _close_help_window(self):
+        win = self._help_window
+        self._help_window = None
+        if win is not None:
+            try:
+                win.close()
+            except Exception:
+                pass
+
     # ---------------- misc -----------------
     def _reset_all(self):
         self._clear_status()
@@ -2711,6 +2728,7 @@ class BattLabApp(ctk.CTk):
         try:
             self._close_compare_window()
             self._close_about_window()
+            self._close_help_window()
             self._close_sweep_result_window()
             dialog = getattr(self, "_sweep_brownout_dialog", None)
             if dialog is not None:
