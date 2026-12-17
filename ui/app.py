@@ -4,9 +4,11 @@ import json
 import math
 import os
 import queue
+import re
 import threading
 import time
 from collections import deque
+from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from typing import Optional
@@ -1186,8 +1188,17 @@ class BattLabApp(ctk.CTk):
             self.sweep_progress.set(1.0)
             self.sweep_result = msg.get("result")
             self.sweep_summary_label.configure(text=self._sweep_summary_text(self.sweep_result))
-            self.sweep_progress_label.configure(text=STR["sweep_done"])
-            self._set_status(STR["sweep_done"])
+            saved_to = self._save_sweep_automatically(self.sweep_result)
+            self._update_soc_chart()
+            self._show_sweep_result()
+            if saved_to:
+                note = f"{STR['sweep_done']} Datos guardados en: {saved_to}"
+            elif getattr(self, "_sweep_save_error", None):
+                note = f"{STR['sweep_done']} No se pudieron guardar: {self._sweep_save_error}"
+            else:
+                note = STR["sweep_done"]
+            self.sweep_progress_label.configure(text=note)
+            self._set_status(note)
             return
         if mtype == "brownout_done":
             self.sweep_busy = False
@@ -1206,6 +1217,24 @@ class BattLabApp(ctk.CTk):
                 self.sweep_summary_label.configure(text=text)
                 self._set_status(f"{STR['brownout_last_stable']}: {stable_v:.2f} V")
             return
+
+    def _save_sweep_automatically(self, result) -> Optional[str]:
+        """Persist every completed sweep in the user's documents folder."""
+        self._sweep_save_error = None
+        if result is None:
+            return None
+        try:
+            out_dir = self.user_data_dir / "Barridos"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            profile = re.sub(r"[^A-Za-z0-9_-]+", "_", result.profile_name).strip("_")
+            stem = f"barrido_{profile + '_' if profile else ''}{stamp}"
+            save_sweep(out_dir / f"{stem}.json", result)
+            export_sweep_csv(out_dir / f"{stem}.csv", result)
+            return str(out_dir)
+        except Exception as exc:
+            self._sweep_save_error = str(exc)
+            return None
 
     def _close_sweep_result_window(self):
         win = getattr(self, "sweep_result_window", None)
@@ -1666,7 +1695,34 @@ class BattLabApp(ctk.CTk):
             self._set_opt("eff_mah", fmt_num("eff_mah", eff))
             # plot
             self.soc_plot.clear()
-            self.soc_plot.plot_line(profile.soc, profile.ocv, color=self.colors["accent"], linewidth=1.0)
+            sweep = self.sweep_result
+            show_sweep = bool(
+                sweep and sweep.points
+                and (not sweep.profile_name
+                     or sweep.profile_name.casefold() == profile.name.casefold())
+            )
+            self.soc_plot.plot_line(
+                profile.soc, profile.ocv, color=self.colors["accent"], linewidth=1.0,
+                label="OCV del perfil" if show_sweep else None,
+            )
+            if show_sweep:
+                sweep_soc = [point.soc_percent for point in sweep.points]
+                # The PPK2 reports current only; these are the output-voltage
+                # setpoints used by the sweep, not a separate voltage reading.
+                sweep_voltage = [point.voltage_mv / 1000.0 for point in sweep.points]
+                voltage_ax = self.soc_plot.plot_secondary_line(
+                    sweep_soc, sweep_voltage, "V salida PPK2 programada (V)",
+                    color=self.colors["accent2"],
+                    label="V salida programada (barrido)",
+                )
+                handles, labels = self.soc_plot.ax.get_legend_handles_labels()
+                voltage_handles, voltage_labels = voltage_ax.get_legend_handles_labels()
+                legend = self.soc_plot.ax.legend(
+                    handles + voltage_handles, labels + voltage_labels,
+                    loc="best", fontsize=7, facecolor=self.colors["panel"],
+                    edgecolor=self.colors["grid"], labelcolor=self.colors["plot_fg"],
+                )
+                legend.get_frame().set_alpha(0.9)
             # mark cutoff point: find y at soc_state
             y = None
             for i in range(len(profile.ocv) - 1):

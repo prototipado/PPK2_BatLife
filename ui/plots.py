@@ -67,6 +67,7 @@ class MplPlot:
         self._save_name = save_name
         self.fig = Figure(figsize=figsize, dpi=dpi)
         self.ax = self.fig.add_subplot(111)
+        self._secondary_axes = []
         self.title = title
         self.xlabel = xlabel
         self.ylabel = ylabel
@@ -178,6 +179,12 @@ class MplPlot:
 
     def clear(self):
         self._sel_text = None
+        for secondary in self._secondary_axes:
+            try:
+                secondary.remove()
+            except Exception:
+                pass
+        self._secondary_axes.clear()
         self.ax.cla()
         self._apply_style()
 
@@ -190,6 +197,21 @@ class MplPlot:
         color = color or self.colors["danger"]
         self.ax.scatter(x, y, s=size, color=color, marker=marker,
                         label=label, zorder=5)
+
+    def plot_secondary_line(self, x, y, ylabel: str, color=None, linewidth=1.0,
+                            linestyle="--", marker="o", label=None):
+        """Plot values against a second Y scale while sharing the X axis."""
+        color = color or self.colors["accent2"]
+        ax = self.ax.twinx()
+        self._secondary_axes.append(ax)
+        ax.set_facecolor("none")
+        ax.set_ylabel(ylabel, color=color, fontsize=8)
+        ax.tick_params(axis="y", colors=color, labelsize=8)
+        ax.spines["right"].set_color(color)
+        ax.grid(False)
+        ax.plot(x, y, color=color, linewidth=linewidth, linestyle=linestyle,
+                marker=marker, markersize=3.5, label=label, zorder=4)
+        return ax
 
     def plot_marker(self, x, y, color=None, marker="o", size=30):
         color = color or self.colors["danger"]
