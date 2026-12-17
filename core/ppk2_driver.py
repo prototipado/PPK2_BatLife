@@ -60,6 +60,9 @@ class BasePPK2:
     def get_modifiers(self) -> bool:
         return True
 
+    def set_io_logger(self, callback) -> None:
+        """Optionally receive short serial I/O diagnostics (direction, text)."""
+
     def use_source_meter(self) -> None:
         raise NotImplementedError
 
@@ -100,6 +103,42 @@ class PPK2Hardware(BasePPK2):
         self._mode = "source"
         self._io_lock = threading.RLock()
         self._pending_raw = b""
+        self._io_logger = None
+        self._measuring = False
+        self._rx_window_start = time.monotonic()
+        self._rx_window_bytes = 0
+        self._rx_window_reads = 0
+        self._rx_total_bytes = 0
+        self._rx_total_reads = 0
+
+    def set_io_logger(self, callback) -> None:
+        self._io_logger = callback
+
+    def _log_io(self, direction: str, message: str) -> None:
+        callback = self._io_logger
+        if callback is not None:
+            try:
+                callback(direction, message)
+            except Exception:
+                pass
+
+    @staticmethod
+    def _command_description(command) -> str:
+        commands = {
+            0x01: "TRIGGER_SET", 0x02: "AVG_NUM_SET",
+            0x06: "AVERAGE_START", 0x07: "AVERAGE_STOP",
+            0x0C: "DUT_POWER", 0x0D: "REGULATOR_SET",
+            0x11: "SET_POWER_MODE", 0x19: "GET_META_DATA",
+        }
+        code = command[0] if command else -1
+        label = commands.get(code, "COMANDO")
+        if code == 0x0C and len(command) > 1:
+            label = "DUT ON" if command[1] == 1 else "DUT OFF"
+        elif code == 0x11 and len(command) > 1:
+            label = "MODO AMPERE" if command[1] == 1 else "MODO SOURCE"
+        elif code == 0x0D and len(command) > 2:
+            return f"{label} ({command[1]:02X} {command[2]:02X})"
+        return label
 
     def list_devices(self) -> List[DeviceInfo]:
         try:
@@ -129,6 +168,7 @@ class PPK2Hardware(BasePPK2):
             self._api = None
             self._port = None
             self._pending_raw = b""
+            self._measuring = False
 
         if port is None:
             devices = self.list_devices()
@@ -144,13 +184,36 @@ class PPK2Hardware(BasePPK2):
             # the UI cannot report a successful command when the device missed it.
             def strict_write(command):
                 payload = api._pack_struct(command)
-                written = api.ser.write(payload)
-                if written != len(payload):
-                    raise PPK2Error(f"Escritura incompleta en {port}: {written}/{len(payload)} bytes.")
+                try:
+                    written = api.ser.write(payload)
+                    if written != len(payload):
+                        raise PPK2Error(f"Escritura incompleta en {port}: {written}/{len(payload)} bytes.")
+                    self._log_io(
+                        "TX", f"{payload.hex(' ').upper()} · {self._command_description(command)}"
+                    )
+                except Exception as exc:
+                    self._log_io("ERR", f"TX falló ({payload.hex(' ').upper()}): {exc}")
+                    raise
 
             api._write_serial = strict_write
+            original_read = api.ser.read
+
+            def traced_read(size=1):
+                try:
+                    data = original_read(size)
+                except Exception as exc:
+                    self._log_io("ERR", f"RX serial falló: {exc}")
+                    raise
+                if data and not self._measuring:
+                    preview = data[:16].hex(" ").upper()
+                    suffix = " …" if len(data) > 16 else ""
+                    self._log_io("RX", f"{len(data)} bytes · {preview}{suffix}")
+                return data
+
+            api.ser.read = traced_read
             self._port = port
             ok = self._api.get_modifiers()
+            self._log_io("INFO", f"Metadatos de calibración: {'OK' if ok else 'incompletos'}")
             if ok is None:
                 # Some devices still work but metadata parsing failed
                 # keep going but warn via exception only if totally unusable
@@ -164,6 +227,7 @@ class PPK2Hardware(BasePPK2):
             self._api = None
             self._port = None
             self._pending_raw = b""
+            self._measuring = False
             raise PPK2Error(f"No se pudo conectar al PPK2 en {port}: {e}") from e
 
     def disconnect(self) -> None:
@@ -187,6 +251,7 @@ class PPK2Hardware(BasePPK2):
             self._api = None
             self._port = None
             self._pending_raw = b""
+            self._measuring = False
 
     def is_connected(self) -> bool:
         api = self._api
@@ -235,17 +300,49 @@ class PPK2Hardware(BasePPK2):
             self._require()
             self._pending_raw = b""
             self._api.remainder = {"sequence": b"", "len": 0}
+            self._rx_window_start = time.monotonic()
+            self._rx_window_bytes = 0
+            self._rx_window_reads = 0
+            self._rx_total_bytes = 0
+            self._rx_total_reads = 0
+            self._measuring = False
             self._api.start_measuring()
+            self._measuring = True
+            self._log_io("INFO", f"Muestreo iniciado en {self._port}; esperando flujo de datos.")
 
     def stop_measuring(self) -> None:
         with self._io_lock:
             self._require()
             self._api.stop_measuring()
+            if self._measuring:
+                self._measuring = False
+                self._log_io(
+                    "INFO", f"Muestreo detenido: {self._rx_total_bytes} bytes en "
+                    f"{self._rx_total_reads} lecturas."
+                )
 
     def get_data(self) -> bytes:
         with self._io_lock:
             self._require()
             raw = self._api.get_data()
+            if self._measuring:
+                now = time.monotonic()
+                self._rx_window_reads += 1
+                self._rx_total_reads += 1
+                if raw:
+                    self._rx_window_bytes += len(raw)
+                    self._rx_total_bytes += len(raw)
+                elapsed = now - self._rx_window_start
+                if elapsed >= 1.0:
+                    samples = self._rx_window_bytes // 4
+                    self._log_io(
+                        "RX", f"Muestreo: {self._rx_window_bytes} bytes / {samples} muestras "
+                        f"en {elapsed:.1f} s ({self._rx_window_reads} consultas); "
+                        f"total {self._rx_total_bytes} bytes / {self._rx_total_reads} consultas."
+                    )
+                    self._rx_window_start = now
+                    self._rx_window_bytes = 0
+                    self._rx_window_reads = 0
             combined = self._pending_raw + (raw or b"")
             complete = len(combined) - (len(combined) % 4)
             self._pending_raw = combined[complete:]

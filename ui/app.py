@@ -6,6 +6,7 @@ import os
 import queue
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from typing import Optional
@@ -314,6 +315,12 @@ class BattLabApp(ctk.CTk):
         else:
             self.ppk2 = FakePPK2() if mock else PPK2Hardware()
         self.msg_queue: "queue.Queue[dict]" = queue.Queue()
+        self._io_log_lines = deque(maxlen=400)
+        set_io_logger = getattr(self.ppk2, "set_io_logger", None)
+        if callable(set_io_logger):
+            set_io_logger(lambda direction, message: self.msg_queue.put({
+                "type": "io_log", "direction": direction, "message": message,
+            }))
         self.capture_thread: Optional[CaptureThread] = None
         self.active_result = None  # CaptureResult
         self.sleep_result = None
@@ -1334,8 +1341,26 @@ class BattLabApp(ctk.CTk):
                                         scrollbar_button_color=c["border"],
                                         scrollbar_button_hover_color=c["muted"])
         self.stats_box.grid(row=5, column=0, sticky="ew", padx=10, pady=(0, 6))
-        parent.grid_rowconfigure(5, weight=1)
+        parent.grid_rowconfigure(5, weight=0)
         self._set_stats_text(STR["stats_empty"])
+
+        terminal_head = ctk.CTkFrame(parent, fg_color="transparent")
+        terminal_head.grid(row=6, column=0, sticky="ew", padx=10, pady=(2, 1))
+        terminal_head.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(terminal_head, text="Terminal PPK2 · TX/RX",
+                     font=ctk.CTkFont(size=13, weight="bold"),
+                     text_color=c["accent"]).grid(row=0, column=0, sticky="w")
+        ctk.CTkButton(terminal_head, text="Limpiar", width=68, height=23,
+                      command=self._clear_io_terminal, **self.btn_outline).grid(
+            row=0, column=1, sticky="e")
+        self.io_terminal = ctk.CTkTextbox(
+            parent, height=150, wrap="word", fg_color=c["panel_alt"],
+            text_color=c["text"], font=ctk.CTkFont(family="Consolas", size=10),
+            scrollbar_button_color=c["border"], scrollbar_button_hover_color=c["muted"],
+        )
+        self.io_terminal.grid(row=7, column=0, sticky="nsew", padx=10, pady=(0, 8))
+        parent.grid_rowconfigure(7, weight=1)
+        self._append_io_log("INFO", "Listo; conecta el PPK2 para registrar TX/RX.")
 
     def _life_card(self, parent, title, col, key):
         c = self.colors
@@ -1423,6 +1448,21 @@ class BattLabApp(ctk.CTk):
         self.stats_box.delete("1.0", "end")
         self.stats_box.insert("1.0", text)
         self.stats_box.configure(state="disabled")
+
+    def _append_io_log(self, direction: str, message: str):
+        line = f"{time.strftime('%H:%M:%S')} {direction:>4}  {message}"
+        self._io_log_lines.append(line)
+        self.io_terminal.configure(state="normal")
+        self.io_terminal.delete("1.0", "end")
+        self.io_terminal.insert("end", "\n".join(self._io_log_lines) + "\n")
+        self.io_terminal.see("end")
+        self.io_terminal.configure(state="disabled")
+
+    def _clear_io_terminal(self):
+        self._io_log_lines.clear()
+        self.io_terminal.configure(state="normal")
+        self.io_terminal.delete("1.0", "end")
+        self.io_terminal.configure(state="disabled")
 
     def _set_connected(self, connected: bool, port: str = ""):
         if connected:
@@ -1781,6 +1821,9 @@ class BattLabApp(ctk.CTk):
     def _handle_msg(self, msg: dict):
         if msg.get("module") == "sweep":
             self._handle_sweep_msg(msg)
+            return
+        if msg.get("type") == "io_log":
+            self._append_io_log(msg.get("direction", "INFO"), msg.get("message", ""))
             return
         kind = getattr(self, "_capture_kind", None)
         mtype = msg.get("type")
