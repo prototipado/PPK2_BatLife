@@ -380,6 +380,7 @@ class SweepResult:
     cutoff: CutoffInfo
     config: SweepConfig
     profile_name: str = ""
+    profile_file: str = ""
     anomalies: List[Anomaly] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -428,6 +429,7 @@ def sweep_result_from_dict(data: Dict[str, Any]) -> SweepResult:
         cutoff=cutoff,
         config=config,
         profile_name=str(data.get("profile_name", "")),
+        profile_file=str(data.get("profile_file", "")),
         anomalies=anomalies,
     )
 
@@ -595,6 +597,7 @@ def _finalize_result(
         cutoff=cutoff,
         config=config,
         profile_name=profile.name,
+        profile_file=(profile.source_path.name if profile.source_path else ""),
         anomalies=list(anomalies or []),
     )
 

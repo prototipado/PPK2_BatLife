@@ -44,6 +44,7 @@ from core.sweep import (
     sample_average,
     save_sweep,
     sweep_result_from_dict,
+    voltage_mv_for_soc,
 )
 from core.paths import soc_profiles_dir, ensure_user_data_dir
 from core.version import __version__
@@ -1691,6 +1692,28 @@ class BattLabApp(ctk.CTk):
         if self.active_result is not None or self.sleep_result is not None:
             self._recalc_captured()
 
+    @staticmethod
+    def _sweep_matches_profile(sweep, profile, profile_path: Path) -> bool:
+        if sweep is None or not sweep.points:
+            return False
+        saved_file = str(getattr(sweep, "profile_file", "") or "").strip()
+        if saved_file:
+            return Path(saved_file).name.casefold() == profile_path.name.casefold()
+
+        # Older sweep JSON stored only the CSV's first header row, which is
+        # identical in the shipped profiles. Infer the match from V(SOC).
+        errors = []
+        cfg = sweep.config
+        use_esr = str(cfg.drop_criterion).lower() not in ("none", "ninguna", "no", "false")
+        for point in sweep.points:
+            expected_mv, _ocv, _esr = voltage_mv_for_soc(
+                profile, point.soc_percent, sweep.i_ref_ma,
+                cfg.cells_series, cfg.cells_parallel, use_esr,
+            )
+            if expected_mv is not None:
+                errors.append(abs(float(expected_mv) - float(point.voltage_mv)))
+        return bool(errors) and (sum(errors) / len(errors) <= 25.0)
+
     def _update_soc_chart(self):
         p = self._current_profile_path()
         if not p:
@@ -1705,15 +1728,12 @@ class BattLabApp(ctk.CTk):
             # plot
             self.soc_plot.clear()
             sweep = self.sweep_result
-            show_sweep = bool(
-                sweep and sweep.points
-                and (not sweep.profile_name
-                     or sweep.profile_name.casefold() == profile.name.casefold())
-            )
+            show_sweep = self._sweep_matches_profile(sweep, profile, p)
             self.soc_plot.plot_line(
                 profile.soc, profile.ocv, color=self.colors["accent"], linewidth=1.0,
                 label="OCV del perfil" if show_sweep else None,
             )
+            voltage_ax = None
             if show_sweep:
                 sweep_soc = [point.soc_percent for point in sweep.points]
                 # The PPK2 reports current only; these are the output-voltage
@@ -1739,6 +1759,12 @@ class BattLabApp(ctk.CTk):
                     y = profile.ocv[i]
             if y is not None:
                 self.soc_plot.plot_marker(soc_state, y, color=self.colors["danger"], size=35)
+            if voltage_ax is not None:
+                # OCV is per cell; the right axis is the PPK2 pack setpoint.
+                # Synchronize scales so the two curves can be compared visually.
+                y0, y1 = self.soc_plot.ax.get_ylim()
+                n_series = max(1, int(sweep.config.cells_series))
+                voltage_ax.set_ylim(y0 * n_series, y1 * n_series)
             self.soc_plot.draw()
             # store effective cap for display if no capture yet
             self._set_cap("eff_mah", fmt_num("eff_mah", eff))
