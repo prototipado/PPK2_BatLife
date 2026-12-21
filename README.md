@@ -282,14 +282,24 @@ battlab_ppk2/
   requirements.txt
 ```
 
-## Limitaciones / no verificado sin hardware real
+## Validación con hardware real
 
-- No se pudo probar contra un **PPK2 físico** en este entorno (no hay hardware conectado). La integración usa la API verificada de `ppk2-api 0.9.2` (`PPK2_API`, `get_data/get_samples`, `set_source_voltage`, `toggle_DUT_power`, `start_measuring/stop_measuring`, `use_source_meter/ampere_meter`).
-- El **trigger por umbral** se implementó por software sobre las muestras; no se usó el pin digital del PPK2 como disparo hardware externo (la librería expone bits digitales, pero el cableado/semántica depende del setup).
-- La **calibración/offset** de µA en sleep depende del PPK2 y su firmware; no se aplicó la corrección manual de offset que el BattLab-One original hacía por resistor (el PPK2 autorango y calibra internamente).
-- Rendimiento a 100 kSPS en capturas muy largas: se usa buffering numpy + decimación min/max para graficar, pero conviene validar en PC objetivo.
-- Probado el arranque de UI en modo `--mock` (smoke test), los tests de batería y los tests del barrido; no se ejecutó un flujo completo con medición real.
-- El barrido (especialmente los cambios de voltaje con medición en curso, la estabilización automática y la búsqueda de brownout) no se validó con un PPK2 físico. La API permite cambiar el voltaje sin detener la medición, pero la respuesta transitoria real del DUT y del regulador del PPK2 debe comprobarse en hardware.
+Se ejecutó un ensayo exhaustivo contra un **PPK2 físico en COM9** con cargas resistivas de 100 Ω (26 OK / 0 FAIL) y 10 kΩ (22 OK / 4 FAIL debidos a calibración del equipo, explicados abajo). El arnés `test/hardware_suite.py` usa el wrapper real (no `--mock`) y las mismas funciones puras que la UI. Resultados, datos crudos y análisis de validez en `test/analisis.md`. La verificación visual de la GUI con hardware real está en `test/gui_verificacion/index.html` (generada con `test/gui_hw_verify.py`).
+
+Limitaciones observadas en hardware:
+
+- El PPK2 necesita ~1 s de estabilización tras un cambio de voltaje: el autorango y los filtros internos tardan en converger. El arnés y el adaptador de UI incluyen 1 s de warm-up en `begin_session()`.
+- El PPK2 tiene un salto de calibración de ~+23 % en su rango sub-mA, alrededor de 0,39–0,4 mA: con 10 kΩ, 3804 mV → 0,382 mA (correcto) pero 3952 mV → 0,487 mA y 5000 mV → 0,615 mA. El mismo 3952 mV con 100 Ω da 40,45 mA (correcto), así que no depende del voltaje. Afecta a la corriente de sleep cuando está en ese rango.
+- A 5000 mV con 100 Ω (50 mA) el regulador depende del USB: con el puerto a ~4,6 V bajo carga se midió +4,92 % tras 1 s de estabilización; en el rango útil de LiIon (≤4200 mV) el error es <2 %.
+- Brownout se disparó por caída de corriente óhmica (V/R), no por un reinicio real: con una resistencia pura no hay memoria que corromper, pero el algoritmo se ejerce igual.
+
+## Limitaciones generales
+
+- La integración usa la API verificada de `ppk2-api 0.9.2` (`PPK2_API`, `get_data/get_samples`, `set_source_voltage`, `toggle_DUT_power`, `start_measuring/stop_measuring`, `use_source_meter/ampere_meter`). Durante el ensayo se detectó y corrigió un fallo de robustez: la metadata de calibración podía contener bytes binarios y `ppk2-api` lanzaba `UnicodeDecodeError`, abortando la conexión.
+- El **trigger por umbral** se implementó por software sobre las muestras; no se usó el pin digital del PPK2 como disparo hardware externo.
+- La **calibración/offset** de µA en sleep depende del PPK2 y su firmware; no se aplicó la corrección manual de offset que el BattLab-One original hacía por resistor.
+- Rendimiento a 100 kSPS en capturas muy largas: se usa buffering numpy + decimación min/max para graficar, validado en el PC del ensayo.
+- Verificado con hardware real: arranque, captura activa/sleep, barrido escalonado y rápido, rampa continua y con micro-pasos, detección de ciclos, brownout, cancelación, persistencia JSON/CSV y cambio de modo. Ver `test/analisis.md`.
 
 ## Licencia
 

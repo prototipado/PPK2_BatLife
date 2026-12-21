@@ -1,0 +1,126 @@
+{
+  "mode": "ramp",
+  "points": [
+    {
+      "soc_percent": 100.0,
+      "voltage_mv": 4128,
+      "ocv_v": 4.100133896,
+      "esr_ohm": 0.040664673,
+      "i_active_ma": 31.81434224704497,
+      "i_sleep_ma": -0.0014226302223828587,
+      "i_avg_ma": 29.601987735708107,
+      "active_duration_s": 0.25,
+      "sleep_duration_s": 60.0,
+      "segment_hours": 24.23435203759044,
+      "cumulative_hours": 0.0,
+      "anomalies": []
+    },
+    {
+      "soc_percent": 83.0,
+      "voltage_mv": 3973,
+      "ocv_v": 3.97347641,
+      "esr_ohm": 0.045204163,
+      "i_active_ma": 24.710111677852733,
+      "i_sleep_ma": -0.0014112589019291836,
+      "i_avg_ma": 6.875158367839782,
+      "active_duration_s": 0.25,
+      "sleep_duration_s": 60.0,
+      "segment_hours": 11.223100617236717,
+      "cumulative_hours": 24.23435203759044,
+      "anomalies": [
+        "duration_change"
+      ]
+    },
+    {
+      "soc_percent": 74.25,
+      "voltage_mv": 3900,
+      "ocv_v": 3.8991146085,
+      "esr_ohm": 0.04506111175,
+      "i_active_ma": 33.666222799250505,
+      "i_sleep_ma": 33.666222799250505,
+      "i_avg_ma": 33.666222799250505,
+      "active_duration_s": 0.25,
+      "sleep_duration_s": 60.0,
+      "segment_hours": 0.0,
+      "cumulative_hours": 35.45745265482716,
+      "anomalies": [
+        "duration_change"
+      ]
+    }
+  ],
+  "warnings": [
+    "Velocidad 200.0 mV/s por encima del máximo recomendado (25.0 mV/s) para un paso de 25 mV por evento activo.",
+    "I_ref ≤ 0: se usa 0 para el cálculo de caída por ESR."
+  ],
+  "life_hours": 35.45745265482716,
+  "life_days": 1.4773938606177983,
+  "simple_life_hours": 84.31866205353299,
+  "simple_life_days": 3.5132775855638747,
+  "difference_percent": -57.94827409344374,
+  "effective_capacity_mah": 2496.0,
+  "i_ref_ma": 0.0,
+  "cutoff": {
+    "soc_floor": 4.0,
+    "soc_interpolated": 3.257419711232998,
+    "per_cell_cutoff_v": 3.2,
+    "reachable": true,
+    "warning": null
+  },
+  "config": {
+    "mode": "ramp",
+    "rated_capacity_mah": 2600.0,
+    "cutoff_v": 3.2,
+    "cells_series": 1,
+    "cells_parallel": 1,
+    "num_points": 6,
+    "active_capture_s": 0.25,
+    "sleep_capture_s": 0.25,
+    "settle_s": 0.05,
+    "settle_auto": false,
+    "settle_max_s": 10.0,
+    "settle_tolerance": 0.02,
+    "settle_window_s": 1.0,
+    "real_sleep_period_s": 60.0,
+    "drop_criterion": "none",
+    "distribution": "uniform",
+    "initial_voltage_mv": 3700,
+    "transient_discard_s": 0.1,
+    "vmin_mv": 800,
+    "vmax_mv": 5000,
+    "fast_sleep_capture_s": 3.0,
+    "ramp_start_v": 4.2,
+    "ramp_end_v": 3.9,
+    "ramp_speed_mv_s": 200.0,
+    "ramp_max_step_mv": 25.0,
+    "ramp_active_period_s": 1.0,
+    "ramp_restart_each_step": true,
+    "cycle_threshold_ma": 1.0,
+    "brownout_step_mv": 50,
+    "brownout_pause_s": 3.0,
+    "brownout_drop_ratio": 0.5
+  },
+  "profile_name": "ï»¿PW_MODEL_PW2281S_20_6",
+  "profile_file": "LiIon.csv",
+  "anomalies": [
+    {
+      "kind": "duration_change",
+      "cycle_index": 1,
+      "voltage_mv": 3945.5,
+      "detail": "duración activa 0.093 s vs 0.937 s"
+    },
+    {
+      "kind": "duration_change",
+      "cycle_index": 2,
+      "voltage_mv": 3900.0,
+      "detail": "duración activa 0.000 s vs 0.093 s"
+    }
+  ],
+  "format": "battlab-ppk2-sweep",
+  "version": 1,
+  "battery": {
+    "rated_capacity_mah": 2600.0,
+    "cells_series": 1,
+    "cells_parallel": 1,
+    "dut_cutoff_v": 3.2
+  }
+}

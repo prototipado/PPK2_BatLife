@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BattLab PPK2 — verificacion GUI con hardware real</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin:0; padding:28px 32px 60px; font-family:'Segoe UI',system-ui,sans-serif;
+ background:#f5f6f8; color:#1f2328; }
+h1 { margin:0 0 6px; font-size:24px; }
+.meta { color:#5a6270; font-size:13px; margin-bottom:24px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(420px,1fr)); gap:18px; }
+.card { margin:0; background:#fff; border:1px solid #d5d9e0; border-radius:10px;
+ overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,.06); }
+.card img { display:block; width:100%; height:auto; }
+figcaption { padding:9px 12px 11px; font-size:13px; }
+.name { font-weight:600; font-family:Consolas,'Cascadia Mono',monospace; }
+.graphs { color:#5a6270; font-size:12px; margin-top:4px; }
+.graphs a { color:#0078d4; margin-right:10px; text-decoration:none; }
+.graphs a:hover { text-decoration:underline; }
+.hint { background:#e8f4ea; border:1px solid #a9d5b5; padding:10px 14px;
+ border-radius:8px; font-size:13px; margin-bottom:16px; }
+</style>
+</head>
+<body>
+<h1>BattLab PPK2 — verificacion GUI con hardware real</h1>
+<div class="meta">PPK2 real en COM9 · sin modo mock · 20 capturas · 68 figuras · cargas: 100 ohm (activo) / 10 kohm (sleep y barridos)</div>
+<div class="hint">Cada miniatura abre la captura completa. Los enlaces <em>activo / sleep / soc / barrido_iv / barrido_vida</em> abren las figuras matplotlib guardadas a 150 DPI. Ver <code>REVISION.md</code> para la guia de revision.</div>
+<div class="grid">
+<figure class="card"><a href="01_inicio.png"><img src="01_inicio.png" alt="01_inicio"></a><figcaption><span class="name">01_inicio · OK</span><span class="graphs"><a href="graf_activo_01.png">activo_01</a> <a href="graf_sleep_01.png">sleep_01</a> <a href="graf_soc_01.png">soc_01</a></span></figcaption></figure>
+<figure class="card"><a href="02_conectado_100ohm.png"><img src="02_conectado_100ohm.png" alt="02_conectado_100ohm"></a><figcaption><span class="name">02_conectado_100ohm · OK</span><span class="graphs"><a href="graf_activo_02.png">activo_02</a> <a href="graf_sleep_02.png">sleep_02</a> <a href="graf_soc_02.png">soc_02</a></span></figcaption></figure>
+<figure class="card"><a href="03_configurado_100ohm.png"><img src="03_configurado_100ohm.png" alt="03_configurado_100ohm"></a><figcaption><span class="name">03_configurado_100ohm · OK</span><span class="graphs"><a href="graf_activo_03.png">activo_03</a> <a href="graf_sleep_03.png">sleep_03</a> <a href="graf_soc_03.png">soc_03</a></span></figcaption></figure>
+<figure class="card"><a href="04_activo_en_curso_100ohm.png"><img src="04_activo_en_curso_100ohm.png" alt="04_activo_en_curso_100ohm"></a><figcaption><span class="name">04_activo_en_curso_100ohm · OK</span><span class="graphs"><a href="graf_activo_04.png">activo_04</a> <a href="graf_sleep_04.png">sleep_04</a> <a href="graf_soc_04.png">soc_04</a></span></figcaption></figure>
+<figure class="card"><a href="05_activo_completo_100ohm.png"><img src="05_activo_completo_100ohm.png" alt="05_activo_completo_100ohm"></a><figcaption><span class="name">05_activo_completo_100ohm · OK</span><span class="graphs"><a href="graf_activo_05.png">activo_05</a> <a href="graf_sleep_05.png">sleep_05</a> <a href="graf_soc_05.png">soc_05</a></span></figcaption></figure>
+<figure class="card"><a href="06_sleep_10kohm_config.png"><img src="06_sleep_10kohm_config.png" alt="06_sleep_10kohm_config"></a><figcaption><span class="name">06_sleep_10kohm_config · OK</span><span class="graphs"><a href="graf_activo_06.png">activo_06</a> <a href="graf_sleep_06.png">sleep_06</a> <a href="graf_soc_06.png">soc_06</a></span></figcaption></figure>
+<figure class="card"><a href="07_sleep_en_curso_10kohm.png"><img src="07_sleep_en_curso_10kohm.png" alt="07_sleep_en_curso_10kohm"></a><figcaption><span class="name">07_sleep_en_curso_10kohm · OK</span><span class="graphs"><a href="graf_activo_07.png">activo_07</a> <a href="graf_sleep_07.png">sleep_07</a> <a href="graf_soc_07.png">soc_07</a></span></figcaption></figure>
+<figure class="card"><a href="08_sleep_completo_10kohm.png"><img src="08_sleep_completo_10kohm.png" alt="08_sleep_completo_10kohm"></a><figcaption><span class="name">08_sleep_completo_10kohm · OK</span><span class="graphs"><a href="graf_activo_08.png">activo_08</a> <a href="graf_sleep_08.png">sleep_08</a> <a href="graf_soc_08.png">soc_08</a></span></figcaption></figure>
+<figure class="card"><a href="09_soc_vida_mixto.png"><img src="09_soc_vida_mixto.png" alt="09_soc_vida_mixto"></a><figcaption><span class="name">09_soc_vida_mixto · OK</span><span class="graphs"><a href="graf_activo_09.png">activo_09</a> <a href="graf_sleep_09.png">sleep_09</a> <a href="graf_soc_09.png">soc_09</a></span></figcaption></figure>
+<figure class="card"><a href="10_barrido_escalonado_10kohm_en_curso.png"><img src="10_barrido_escalonado_10kohm_en_curso.png" alt="10_barrido_escalonado_10kohm_en_curso"></a><figcaption><span class="name">10_barrido_escalonado_10kohm_en_curso · OK</span><span class="graphs"><a href="graf_activo_10.png">activo_10</a> <a href="graf_sleep_10.png">sleep_10</a> <a href="graf_soc_10.png">soc_10</a></span></figcaption></figure>
+<figure class="card"><a href="10_barrido_escalonado_10kohm.png"><img src="10_barrido_escalonado_10kohm.png" alt="10_barrido_escalonado_10kohm"></a><figcaption><span class="name">10_barrido_escalonado_10kohm · OK</span><span class="graphs"><a href="graf_activo_10.png">activo_10</a> <a href="graf_sleep_10.png">sleep_10</a> <a href="graf_soc_10.png">soc_10</a> <a href="graf_barrido_iv_10.png">barrido_iv_10</a> <a href="graf_barrido_vida_10.png">barrido_vida_10</a></span></figcaption></figure>
+<figure class="card"><a href="11_barrido_rapido_10kohm_en_curso.png"><img src="11_barrido_rapido_10kohm_en_curso.png" alt="11_barrido_rapido_10kohm_en_curso"></a><figcaption><span class="name">11_barrido_rapido_10kohm_en_curso · OK</span><span class="graphs"><a href="graf_activo_11.png">activo_11</a> <a href="graf_sleep_11.png">sleep_11</a> <a href="graf_soc_11.png">soc_11</a></span></figcaption></figure>
+<figure class="card"><a href="11_barrido_rapido_10kohm.png"><img src="11_barrido_rapido_10kohm.png" alt="11_barrido_rapido_10kohm"></a><figcaption><span class="name">11_barrido_rapido_10kohm · OK</span><span class="graphs"><a href="graf_activo_11.png">activo_11</a> <a href="graf_sleep_11.png">sleep_11</a> <a href="graf_soc_11.png">soc_11</a> <a href="graf_barrido_iv_11.png">barrido_iv_11</a> <a href="graf_barrido_vida_11.png">barrido_vida_11</a></span></figcaption></figure>
+<figure class="card"><a href="12_barrido_rampa_10kohm_en_curso.png"><img src="12_barrido_rampa_10kohm_en_curso.png" alt="12_barrido_rampa_10kohm_en_curso"></a><figcaption><span class="name">12_barrido_rampa_10kohm_en_curso · OK</span><span class="graphs"><a href="graf_activo_12.png">activo_12</a> <a href="graf_sleep_12.png">sleep_12</a> <a href="graf_soc_12.png">soc_12</a></span></figcaption></figure>
+<figure class="card"><a href="12_barrido_rampa_10kohm.png"><img src="12_barrido_rampa_10kohm.png" alt="12_barrido_rampa_10kohm"></a><figcaption><span class="name">12_barrido_rampa_10kohm · OK</span><span class="graphs"><a href="graf_activo_12.png">activo_12</a> <a href="graf_sleep_12.png">sleep_12</a> <a href="graf_soc_12.png">soc_12</a> <a href="graf_barrido_iv_12.png">barrido_iv_12</a> <a href="graf_barrido_vida_12.png">barrido_vida_12</a></span></figcaption></figure>
+<figure class="card"><a href="13_aviso_brownout.png"><img src="13_aviso_brownout.png" alt="13_aviso_brownout"></a><figcaption><span class="name">13_aviso_brownout · OK</span><span class="graphs"><a href="graf_activo_13.png">activo_13</a> <a href="graf_sleep_13.png">sleep_13</a> <a href="graf_soc_13.png">soc_13</a></span></figcaption></figure>
+<figure class="card"><a href="14_barrido_pre_100ohm.png"><img src="14_barrido_pre_100ohm.png" alt="14_barrido_pre_100ohm"></a><figcaption><span class="name">14_barrido_pre_100ohm · OK</span><span class="graphs"><a href="graf_activo_14.png">activo_14</a> <a href="graf_sleep_14.png">sleep_14</a> <a href="graf_soc_14.png">soc_14</a></span></figcaption></figure>
+<figure class="card"><a href="15_barrido_escalonado_100ohm_en_curso.png"><img src="15_barrido_escalonado_100ohm_en_curso.png" alt="15_barrido_escalonado_100ohm_en_curso"></a><figcaption><span class="name">15_barrido_escalonado_100ohm_en_curso · OK</span><span class="graphs"><a href="graf_activo_15.png">activo_15</a> <a href="graf_sleep_15.png">sleep_15</a> <a href="graf_soc_15.png">soc_15</a></span></figcaption></figure>
+<figure class="card"><a href="15_barrido_escalonado_100ohm.png"><img src="15_barrido_escalonado_100ohm.png" alt="15_barrido_escalonado_100ohm"></a><figcaption><span class="name">15_barrido_escalonado_100ohm · OK</span><span class="graphs"><a href="graf_activo_15.png">activo_15</a> <a href="graf_sleep_15.png">sleep_15</a> <a href="graf_soc_15.png">soc_15</a> <a href="graf_barrido_iv_15.png">barrido_iv_15</a> <a href="graf_barrido_vida_15.png">barrido_vida_15</a></span></figcaption></figure>
+<figure class="card"><a href="16_estado_final.png"><img src="16_estado_final.png" alt="16_estado_final"></a><figcaption><span class="name">16_estado_final · OK</span><span class="graphs"><a href="graf_activo_16.png">activo_16</a> <a href="graf_sleep_16.png">sleep_16</a> <a href="graf_soc_16.png">soc_16</a></span></figcaption></figure>
+</div>
+</body>
+</html>

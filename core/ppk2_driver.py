@@ -211,13 +211,44 @@ class PPK2Hardware(BasePPK2):
                 return data
 
             api.ser.read = traced_read
-            self._port = port
-            ok = self._api.get_modifiers()
-            self._log_io("INFO", f"Metadatos de calibración: {'OK' if ok else 'incompletos'}")
-            if ok is None:
-                # Some devices still work but metadata parsing failed
-                # keep going but warn via exception only if totally unusable
+
+            # ppk2-api decodes the serial buffer as strict UTF-8; binary data
+            # left in the buffer makes metadata parsing fail and then every
+            # current range uses generic calibration (large errors at low
+            # currents).  Ignore non-text bytes and retry a few times.
+            def robust_read_metadata():
+                for _ in range(5):
+                    raw = api.ser.read(api.ser.in_waiting)
+                    time.sleep(0.1)
+                    if not raw or b"Calibrated" not in raw:
+                        continue
+                    text = raw.decode("utf-8", errors="ignore")
+                    if "END" in text and "Calibrated:" in text:
+                        return text
+                return None
+
+            api._read_metadata = robust_read_metadata
+
+            # Stale measurement bytes must be removed before GET_META_DATA,
+            # otherwise they precede the text answer and corrupt the parse.
+            try:
+                if api.ser.in_waiting:
+                    api.ser.read(api.ser.in_waiting)
+            except Exception:
                 pass
+
+            self._port = port
+            # Metadata is only calibration info.  ppk2-api decodes the raw
+            # serial buffer as UTF-8 and can raise UnicodeDecodeError when
+            # binary samples are still queued; that must not abort the
+            # connection, so keep the library defaults and continue.
+            try:
+                ok = self._api.get_modifiers()
+                self._log_io("INFO", f"Metadatos de calibración: {'OK' if ok else 'incompletos'}")
+            except Exception as exc:
+                ok = None
+                self._log_io("WARN", f"Metadatos no disponibles ({type(exc).__name__}: {exc}); "
+                                     "se usan calibraciones por defecto.")
         except Exception as e:
             try:
                 if self._api is not None and getattr(self._api, "ser", None):
@@ -269,7 +300,14 @@ class PPK2Hardware(BasePPK2):
     def get_modifiers(self) -> bool:
         with self._io_lock:
             self._require()
-            r = self._api.get_modifiers()
+            try:
+                r = self._api.get_modifiers()
+            except Exception as exc:
+                # Some firmware answers with binary data that ppk2-api tries
+                # to decode as UTF-8.  Calibration is optional: keep defaults.
+                self._log_io("WARN", f"Metadatos no disponibles ({type(exc).__name__}: {exc}); "
+                                     "se usan calibraciones por defecto.")
+                return False
             return bool(r) if r is not None else False
 
     def use_source_meter(self) -> None:

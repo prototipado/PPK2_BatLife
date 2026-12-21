@@ -1,0 +1,507 @@
+{
+  "port": "COM9",
+  "resistance_ohm": 10000.0,
+  "label": "R10k",
+  "initial_mv": 3700,
+  "sample_rate_hz": 100000,
+  "profile": "SOC_profiles\\LiIon.csv",
+  "date": "2026-12-21 09:56:58",
+  "checks": [
+    {
+      "test": "01_conexion",
+      "ok": true,
+      "detalle": "COM9 conectado, metadatos=True"
+    },
+    {
+      "test": "02_ohm_800mV",
+      "ok": true,
+      "detalle": "I=0.081 mA, V/R=0.080 mA, error=+1.32 %"
+    },
+    {
+      "test": "02_ohm_1500mV",
+      "ok": true,
+      "detalle": "I=0.150 mA, V/R=0.150 mA, error=+0.31 %"
+    },
+    {
+      "test": "02_ohm_2500mV",
+      "ok": true,
+      "detalle": "I=0.249 mA, V/R=0.250 mA, error=-0.55 %"
+    },
+    {
+      "test": "02_ohm_3700mV",
+      "ok": true,
+      "detalle": "I=0.372 mA, V/R=0.370 mA, error=+0.49 %"
+    },
+    {
+      "test": "02_ohm_5000mV",
+      "ok": false,
+      "detalle": "I=0.615 mA, V/R=0.500 mA, error=+23.00 %"
+    },
+    {
+      "test": "02_ajuste_lineal",
+      "ok": false,
+      "detalle": "R ajustada=8117.0 ohm (esperada 10000), intercept=-0.039 mA"
+    },
+    {
+      "test": "02_curva_ohmica",
+      "puntos": [
+        {
+          "mv": 800,
+          "expected_ma": 0.08,
+          "n": 25000,
+          "mean_ma": 0.08105555799175745,
+          "std_ma": 0.0007749954043620599,
+          "min_ma": 0.07828989447255551,
+          "max_ma": 0.08424231876265334,
+          "p50_ma": 0.0808398883106461,
+          "p95_ma": 0.08254075515552309,
+          "error_pct": 1.3194474896968158
+        },
+        {
+          "mv": 1500,
+          "expected_ma": 0.15,
+          "n": 25000,
+          "mean_ma": 0.1504614987607793,
+          "std_ma": 0.0007577437301772704,
+          "min_ma": 0.14699494003634028,
+          "max_ma": 0.15434318417496581,
+          "p50_ma": 0.15045136956297653,
+          "p95_ma": 0.1517482491715388,
+          "error_pct": 0.3076658405195369
+        },
+        {
+          "mv": 2500,
+          "expected_ma": 0.25,
+          "n": 25000,
+          "mean_ma": 0.24862156035715696,
+          "std_ma": 0.0008107762516769047,
+          "min_ma": 0.2453358913478738,
+          "max_ma": 0.25196660946387356,
+          "p50_ma": 0.24842900713473046,
+          "p95_ma": 0.2501974599181754,
+          "error_pct": -0.5513758571372152
+        },
+        {
+          "mv": 3700,
+          "expected_ma": 0.37,
+          "n": 25000,
+          "mean_ma": 0.37181618467042904,
+          "std_ma": 0.0008989302676977491,
+          "min_ma": 0.36845848112950663,
+          "max_ma": 0.37526948647854197,
+          "p50_ma": 0.37163573095844665,
+          "p95_ma": 0.3734522603373677,
+          "error_pct": 0.4908607217375795
+        },
+        {
+          "mv": 5000,
+          "expected_ma": 0.5,
+          "n": 25000,
+          "mean_ma": 0.6149809026177563,
+          "std_ma": 0.007284955714340431,
+          "min_ma": 0.5884239316162523,
+          "max_ma": 0.6386183336098342,
+          "p50_ma": 0.613508606350906,
+          "p95_ma": 0.6260603384148359,
+          "error_pct": 22.996180523551256
+        }
+      ],
+      "r_ajustada_ohm": 8117.041808898429,
+      "intercept_ma": -0.039246355850733404
+    },
+    {
+      "test": "03_salida_off_on",
+      "ok": true,
+      "detalle": "OFF=0.0001 mA, ON=0.372 mA"
+    },
+    {
+      "test": "04_cambio_modo",
+      "ok": true,
+      "detalle": "ampere=0.0000 mA, source=0.372 mA"
+    },
+    {
+      "test": "05_sweep_stepped_puntos",
+      "ok": true,
+      "detalle": "6 puntos validos de 6"
+    },
+    {
+      "test": "05_sweep_stepped_ohm",
+      "ok": false,
+      "detalle": "R(I vs V)=4406.8 ohm, I_prom rango 0.326-0.504 mA"
+    },
+    {
+      "test": "05_sweep_stepped_detalle",
+      "r_ajustada_ohm": 4406.762534349308,
+      "intercept_ma": -0.44041139054117057,
+      "life_h": 6322.496234221569,
+      "simple_h": 4947.984828601317,
+      "diff_pct": 27.77921625133186,
+      "warnings": [
+        "I_ref ≤ 0: se usa 0 para el cálculo de caída por ESR."
+      ],
+      "mensajes": [
+        {
+          "type": "start",
+          "total_points": 6,
+          "estimated_s": 9.850000000000001,
+          "i_ref_ma": 0.0
+        },
+        {
+          "type": "point",
+          "index": 0,
+          "total": 6,
+          "soc": 100.0,
+          "voltage_mv": 4100,
+          "i_avg_ma": 0.5044477876270212,
+          "elapsed_s": 1.6869999999998981,
+          "remaining_s": 8.163000000000103
+        },
+        {
+          "type": "point",
+          "index": 1,
+          "total": 6,
+          "soc": 80.8,
+          "voltage_mv": 3952,
+          "i_avg_ma": 0.4875462871997965,
+          "elapsed_s": 3.3899999999998727,
+          "remaining_s": 6.460000000000129
+        },
+        {
+          "type": "point",
+          "index": 2,
+          "total": 6,
+          "soc": 61.6,
+          "voltage_mv": 3804,
+          "i_avg_ma": 0.38242991253049724,
+          "elapsed_s": 5.092999999999847,
+          "remaining_s": 4.757000000000154
+        },
+        {
+          "type": "point",
+          "index": 3,
+          "total": 6,
+          "soc": 42.4,
+          "voltage_mv": 3658,
+          "i_avg_ma": 0.367955488736946,
+          "elapsed_s": 6.7970000000000255,
+          "remaining_s": 3.052999999999976
+        },
+        {
+          "type": "point",
+          "index": 4,
+          "total": 6,
+          "soc": 23.2,
+          "voltage_mv": 3560,
+          "i_avg_ma": 0.3570014433591918,
+          "elapsed_s": 8.5,
+          "remaining_s": 1.3500000000000014
+        },
+        {
+          "type": "point",
+          "index": 5,
+          "total": 6,
+          "soc": 4.0,
+          "voltage_mv": 3261,
+          "i_avg_ma": 0.32649735818181463,
+          "elapsed_s": 10.202999999999975,
+          "remaining_s": 0.0
+        },
+        {
+          "type": "done"
+        }
+      ]
+    },
+    {
+      "test": "05_sweep_stepped_vida",
+      "ok": true,
+      "detalle": "vida integrada=6322.50 h, simple=4947.98 h, diff=+27.78 %"
+    },
+    {
+      "test": "05_sweep_fast_puntos",
+      "ok": true,
+      "detalle": "6 puntos validos de 6"
+    },
+    {
+      "test": "05_sweep_fast_ohm",
+      "ok": false,
+      "detalle": "R(I vs V)=4415.9 ohm, I_prom rango 0.327-0.504 mA"
+    },
+    {
+      "test": "05_sweep_fast_detalle",
+      "r_ajustada_ohm": 4415.88773975649,
+      "intercept_ma": -0.43870762592986245,
+      "life_h": 6322.897368843809,
+      "simple_h": 4950.998683975717,
+      "diff_pct": 27.709534428040683,
+      "warnings": [
+        "I_ref ≤ 0: se usa 0 para el cálculo de caída por ESR."
+      ],
+      "mensajes": [
+        {
+          "type": "start",
+          "total_points": 6,
+          "estimated_s": 7.900000000000002,
+          "i_ref_ma": 0.0
+        },
+        {
+          "type": "point",
+          "index": 0,
+          "total": 6,
+          "soc": 100.0,
+          "voltage_mv": 4100,
+          "i_avg_ma": 0.5041407116666166,
+          "elapsed_s": 1.405999999999949,
+          "remaining_s": 6.494000000000053
+        },
+        {
+          "type": "point",
+          "index": 1,
+          "total": 6,
+          "soc": 80.8,
+          "voltage_mv": 3952,
+          "i_avg_ma": 0.487386892809696,
+          "elapsed_s": 2.811999999999898,
+          "remaining_s": 5.088000000000104
+        },
+        {
+          "type": "point",
+          "index": 2,
+          "total": 6,
+          "soc": 61.6,
+          "voltage_mv": 3804,
+          "i_avg_ma": 0.3827338920047249,
+          "elapsed_s": 4.217999999999847,
+          "remaining_s": 3.682000000000155
+        },
+        {
+          "type": "point",
+          "index": 3,
+          "total": 6,
+          "soc": 42.4,
+          "voltage_mv": 3658,
+          "i_avg_ma": 0.36764477571899823,
+          "elapsed_s": 5.625,
+          "remaining_s": 2.275000000000002
+        },
+        {
+          "type": "point",
+          "index": 4,
+          "total": 6,
+          "soc": 23.2,
+          "voltage_mv": 3560,
+          "i_avg_ma": 0.35700625863228475,
+          "elapsed_s": 7.030999999999949,
+          "remaining_s": 0.8690000000000531
+        },
+        {
+          "type": "point",
+          "index": 5,
+          "total": 6,
+          "soc": 4.0,
+          "voltage_mv": 3261,
+          "i_avg_ma": 0.32671485626754504,
+          "elapsed_s": 8.420999999999822,
+          "remaining_s": 0.0
+        },
+        {
+          "type": "done"
+        }
+      ]
+    },
+    {
+      "test": "05_sweep_fast_vida",
+      "ok": true,
+      "detalle": "vida integrada=6322.90 h, simple=4951.00 h, diff=+27.71 %"
+    },
+    {
+      "test": "06_rampa_continua",
+      "ok": true,
+      "detalle": "104 muestras, V 3200-4200 mV, I_media=0.095 mA, vel=100.0 mV/s (recomendada 25.0)"
+    },
+    {
+      "test": "06_rampa_continua_vida",
+      "ok": true,
+      "detalle": "vida=25763.86 h, puntos=7, anomalias=0"
+    },
+    {
+      "test": "06_rampa_continua_detalle",
+      "speed_mv_s": 100.0,
+      "recommended_mv_s": 25.0,
+      "warnings": [
+        "Velocidad 100.0 mV/s por encima del máximo recomendado (25.0 mV/s) para un paso de 25 mV por evento activo.",
+        "I_ref ≤ 0: se usa 0 para el cálculo de caída por ESR.",
+        "No se detectaron ciclos activos en la traza de rampa."
+      ],
+      "anomalies": [],
+      "life_h": 25763.856566582326,
+      "n_muestras": 104
+    },
+    {
+      "test": "06_rampa_micro",
+      "ok": true,
+      "detalle": "18 muestras, V 3900-4200 mV, I_media=0.133 mA, vel=200.0 mV/s (recomendada 25.0)"
+    },
+    {
+      "test": "06_rampa_micro_vida",
+      "ok": true,
+      "detalle": "vida=5652.76 h, puntos=3, anomalias=0"
+    },
+    {
+      "test": "06_rampa_micro_detalle",
+      "speed_mv_s": 200.0,
+      "recommended_mv_s": 25.0,
+      "warnings": [
+        "Velocidad 200.0 mV/s por encima del máximo recomendado (25.0 mV/s) para un paso de 25 mV por evento activo.",
+        "I_ref ≤ 0: se usa 0 para el cálculo de caída por ESR.",
+        "No se detectaron ciclos activos en la traza de rampa."
+      ],
+      "anomalies": [],
+      "life_h": 5652.762781015625,
+      "n_muestras": 18
+    },
+    {
+      "test": "07_rampa_ciclos",
+      "ok": true,
+      "detalle": "7 ciclos activo+sleep detectados en traza real"
+    },
+    {
+      "test": "07_rampa_ciclos_detalle",
+      "ciclos": 7,
+      "puntos": 1,
+      "anomalias": [
+        "restart",
+        "restart",
+        "restart",
+        "restart",
+        "restart"
+      ],
+      "vida_h": 0.0
+    },
+    {
+      "test": "08_brownout",
+      "ok": true,
+      "detalle": "ultimo estable=2100 mV, evento=2000 mV, razon=caída_de_consumo"
+    },
+    {
+      "test": "08_brownout_detalle",
+      "initial_mv": 3700,
+      "last_stable_mv": 2100,
+      "event_mv": 2000,
+      "reason": "caída_de_consumo",
+      "trace": [
+        [
+          0.0,
+          3600,
+          0.3625928260004133
+        ],
+        [
+          1.2,
+          3500,
+          0.3515245952775803
+        ],
+        [
+          2.4,
+          3400,
+          0.34067995718254535
+        ],
+        [
+          3.5999999999999996,
+          3300,
+          0.3299986308568203
+        ],
+        [
+          4.8,
+          3200,
+          0.32102159780285877
+        ],
+        [
+          6.0,
+          3100,
+          0.31016637119221835
+        ],
+        [
+          7.2,
+          3000,
+          0.2997579466730211
+        ],
+        [
+          8.4,
+          2900,
+          0.2891861659742407
+        ],
+        [
+          9.6,
+          2800,
+          0.28031740053129933
+        ],
+        [
+          10.799999999999999,
+          2700,
+          0.26954614552403083
+        ],
+        [
+          11.999999999999998,
+          2600,
+          0.2589037243051699
+        ],
+        [
+          13.199999999999998,
+          2500,
+          0.25031049712610487
+        ],
+        [
+          14.399999999999997,
+          2400,
+          0.23928821851748686
+        ],
+        [
+          15.599999999999996,
+          2300,
+          0.22855117959292956
+        ],
+        [
+          16.799999999999997,
+          2200,
+          0.21928656206840946
+        ],
+        [
+          17.999999999999996,
+          2100,
+          0.2098397412989893
+        ],
+        [
+          19.199999999999996,
+          2000,
+          0.19870793029356865
+        ]
+      ]
+    },
+    {
+      "test": "08_brownout_restore",
+      "ok": true,
+      "detalle": "corriente tras restaurar=0.371 mA (esperada 0.370)"
+    },
+    {
+      "test": "09_cancelacion",
+      "ok": true,
+      "detalle": "resultado={'cancelled': True}"
+    },
+    {
+      "test": "09_cancelacion_restore",
+      "ok": true,
+      "detalle": "I tras cancelar=0.372 mA (esperada 0.370)"
+    },
+    {
+      "test": "10_persistencia",
+      "ok": true,
+      "detalle": "JSON=persist_R10k.json (6 puntos), CSV=persist_R10k.csv, vida=6320.70 h"
+    },
+    {
+      "test": "11_estado_final",
+      "ok": true,
+      "detalle": "voltaje restaurado a 3700 mV; salida ON"
+    }
+  ],
+  "passed": 22,
+  "failed": 4
+}
