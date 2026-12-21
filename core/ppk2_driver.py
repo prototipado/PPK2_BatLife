@@ -623,6 +623,10 @@ class FakePPK2(BasePPK2):
             payload = buf[4:]
             n = len(payload) // 4
             samples = list(struct.unpack("<" + "f" * n, payload[: n * 4]))
-            return samples, [0] * n
+            if self._dut_on and not self._sleep_mode and self._model != "resistive":
+                bits = [0xFF if s >= 15000.0 else 0 for s in samples]
+            else:
+                bits = [0] * n
+            return samples, bits
         # Fallback: treat as real bytes (should not happen for mock)
         return [], []

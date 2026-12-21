@@ -97,6 +97,13 @@ class MplPlot:
                      for key in old_colors.keys() & new_colors.keys()
                      if old_colors[key] != new_colors[key]}
         for plot in list(cls._instances):
+            try:
+                if not plot.widget.winfo_exists():
+                    cls._instances.discard(plot)
+                    continue
+            except Exception:
+                cls._instances.discard(plot)
+                continue
             plot._apply_theme(old_colors, new_colors, color_map)
 
     def _apply_theme(self, old_colors: dict, new_colors: dict, color_map: dict):

@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 import math
@@ -50,7 +50,7 @@ from core.paths import soc_profiles_dir, ensure_user_data_dir
 from core.version import __version__
 
 from .plots import MplPlot
-from .theme import COLORS, LIGHT_COLORS, STR
+from .theme import COLORS, LIGHT_COLORS, STR, get_language, set_language
 from .windows import AboutWindow, BrownoutConfirmDialog, CompareWindow, HelpWindow, SweepResultWindow
 
 
@@ -288,8 +288,10 @@ class BattLabApp(ctk.CTk):
         self.mock = mock
         self.soc_dir = Path(soc_dir) if soc_dir else soc_profiles_dir()
         self.user_data_dir = ensure_user_data_dir()
-        initial_theme = theme if theme is not None else self._load_theme_preference()
+        settings = self._load_ui_settings()
+        initial_theme = theme if theme is not None else settings.get("theme", "dark")
         self.theme = "light" if str(initial_theme).lower() == "light" else "dark"
+        self.lang = set_language(settings.get("lang", "es"))
         self.colors = dict(LIGHT_COLORS if self.theme == "light" else COLORS)
 
         ctk.set_appearance_mode(self.theme)
@@ -375,12 +377,26 @@ class BattLabApp(ctk.CTk):
                 except Exception:
                     pass
 
-    def _load_theme_preference(self) -> str:
+    def _load_ui_settings(self) -> dict:
         try:
             data = json.loads((self.user_data_dir / "ui_settings.json").read_text(encoding="utf-8"))
-            return "light" if str(data.get("theme", "dark")).lower() == "light" else "dark"
+            if isinstance(data, dict):
+                return data
         except (OSError, ValueError, TypeError):
-            return "dark"
+            pass
+        return {}
+
+    def _save_ui_settings(self):
+        try:
+            (self.user_data_dir / "ui_settings.json").write_text(
+                json.dumps({"theme": self.theme, "lang": self.lang}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
+    def _load_theme_preference(self) -> str:
+        return "light" if str(self._load_ui_settings().get("theme", "dark")).lower() == "light" else "dark"
 
     def _refresh_theme_styles(self):
         c = self.colors
@@ -487,14 +503,80 @@ class BattLabApp(ctk.CTk):
         MplPlot.apply_theme_to_all(old_colors, self.colors)
         if hasattr(self, "appearance_var"):
             self.appearance_var.set(STR["theme_light"] if new_theme == "light" else STR["theme_dark"])
-        try:
-            (self.user_data_dir / "ui_settings.json").write_text(
-                json.dumps({"theme": new_theme}, ensure_ascii=False, indent=2), encoding="utf-8")
-        except OSError:
-            pass
+        self._save_ui_settings()
 
     def _on_theme_select(self, value):
         self._set_theme("light" if str(value) == STR["theme_light"] else "dark")
+
+    def _on_lang_select(self, value):
+        self._set_language("en" if str(value) == STR["lang_en"] else "es")
+
+    def _set_language(self, lang: str):
+        new_lang = "en" if str(lang).lower() == "en" else "es"
+        if new_lang == get_language():
+            return
+        if self._busy or self.sweep_busy:
+            if hasattr(self, "lang_var"):
+                self.lang_var.set(STR["lang_en"] if self.lang == "en" else STR["lang_es"])
+            return
+
+        # Snapshot current state before rebuilding UI widgets with new language.
+        profile_snap = self._gather_profile_data()
+        port_val = self.port_var.get()
+        port_values = list(self.port_combo.cget("values"))
+        mode_val = self.mode_var.get()
+        out_on_cap = bool(self.output_on_capture_var.get())
+        trig_pin = self._selected_trigger_pin()
+        connected = self.ppk2.is_connected()
+        conn_port = getattr(self.ppk2, "port", None) or "PPK2"
+        active_res = self.active_result
+        sleep_res = self.sleep_result
+        sweep_res = self.sweep_result
+        brownout_res = self.brownout_result
+
+        for win_attr in ("_help_window", "_about_window", "_compare_window", "sweep_result_window"):
+            win = getattr(self, win_attr, None)
+            if win is not None:
+                try:
+                    win.destroy()
+                except Exception:
+                    pass
+                setattr(self, win_attr, None)
+
+        self.lang = set_language(new_lang)
+        self._save_ui_settings()
+        self.title(f"{STR['app_title']}  v{__version__}")
+
+        for child in list(self.winfo_children()):
+            child.destroy()
+
+        self._info_hints = []
+        self._sel_overlays = {}
+        self._plot_hosts = {}
+        self._build_ui()
+        self._load_soc_profiles()
+        self._apply_profile_data(profile_snap)
+
+        self.port_combo.configure(values=port_values)
+        self.port_var.set(port_val)
+        self.mode_var.set(mode_val)
+        self.output_on_capture_var.set(out_on_cap)
+        if trig_pin is not None:
+            self.trigger_source_var.set(f"Pin D{trig_pin}")
+        else:
+            self.trigger_source_var.set(STR["trigger_source_current"])
+        self._on_trigger_source_change()
+        self._set_connected(connected, conn_port)
+
+        self.active_result = active_res
+        self.sleep_result = sleep_res
+        self.sweep_result = sweep_res
+        self.brownout_result = brownout_res
+        if active_res is not None:
+            self._plot_result("active", active_res)
+        if sleep_res is not None:
+            self._plot_result("sleep", sleep_res)
+        self._update_soc_chart()
 
     # ---------------- UI -----------------
     def _build_ui(self):
@@ -533,7 +615,7 @@ class BattLabApp(ctk.CTk):
                                                font=ctk.CTkFont(size=12), **self.btn_seg)
         self.mode_seg.pack(side="left", padx=(14, 4))
 
-        self.sim_label = ctk.CTkLabel(top, text=("MODO SIMULACIÓN" if self.mock else ""),
+        self.sim_label = ctk.CTkLabel(top, text=(STR["sim_mode_banner"] if self.mock else ""),
                                       text_color=c["warn"], font=ctk.CTkFont(weight="bold"))
         self.sim_label.pack(side="left", padx=10)
 
@@ -550,6 +632,13 @@ class BattLabApp(ctk.CTk):
             variable=self.appearance_var, width=130, height=26,
             command=self._on_theme_select, font=ctk.CTkFont(size=11), **self.btn_seg)
         self.appearance_switch.pack(side="right", padx=(0, 8))
+        self.lang_var = ctk.StringVar(
+            value=STR["lang_en"] if self.lang == "en" else STR["lang_es"])
+        self.lang_switch = ctk.CTkSegmentedButton(
+            top, values=[STR["lang_es"], STR["lang_en"]],
+            variable=self.lang_var, width=86, height=26,
+            command=self._on_lang_select, font=ctk.CTkFont(size=11), **self.btn_seg)
+        self.lang_switch.pack(side="right", padx=(0, 6))
 
         # Bottom status bar: packed BEFORE the expanding main area so it always
         # keeps its 28 px (otherwise at 1366x768 it gets pushed out of the window).
@@ -600,8 +689,8 @@ class BattLabApp(ctk.CTk):
         act_plot_host.grid_rowconfigure(0, weight=1)
         act_plot_host.grid_columnconfigure(0, weight=1)
         self._plot_hosts["active"] = act_plot_host
-        self.active_plot = MplPlot(act_plot_host, title="", xlabel="Tiempo (s)",
-                                   ylabel="Corriente (mA)", colors=c, save_name="perfil_activo")
+        self.active_plot = MplPlot(act_plot_host, title="", xlabel=STR["axis_time_s"],
+                                   ylabel=STR["axis_current_ma"], colors=c, save_name="perfil_activo")
         self.active_plot.widget.grid(row=0, column=0, sticky="nsew")
         self.active_plot.get_toolbar().grid(row=1, column=0, sticky="w", pady=(2, 0))
 
@@ -618,8 +707,8 @@ class BattLabApp(ctk.CTk):
         sl_plot_host.grid_rowconfigure(0, weight=1)
         sl_plot_host.grid_columnconfigure(0, weight=1)
         self._plot_hosts["sleep"] = sl_plot_host
-        self.sleep_plot = MplPlot(sl_plot_host, title="", xlabel="Tiempo (s)",
-                                  ylabel="Corriente (mA)", colors=c, save_name="perfil_sleep")
+        self.sleep_plot = MplPlot(sl_plot_host, title="", xlabel=STR["axis_time_s"],
+                                  ylabel=STR["axis_current_ma"], colors=c, save_name="perfil_sleep")
         self.sleep_plot.widget.grid(row=0, column=0, sticky="nsew")
         self.sleep_plot.get_toolbar().grid(row=1, column=0, sticky="w", pady=(2, 0))
 
@@ -635,7 +724,7 @@ class BattLabApp(ctk.CTk):
         soc_plot_host.grid(row=1, column=0, sticky="nsew", padx=6, pady=(0, 6))
         soc_plot_host.grid_rowconfigure(0, weight=1)
         soc_plot_host.grid_columnconfigure(0, weight=1)
-        self.soc_plot = MplPlot(soc_plot_host, title="", xlabel="SOC (%)", ylabel="OCV (V)",
+        self.soc_plot = MplPlot(soc_plot_host, title="", xlabel=STR["axis_soc"], ylabel="OCV (V)",
                                 colors=c, figsize=(5, 2.2), show_toolbar=False, save_name="curva_soc")
         self.soc_plot.widget.grid(row=0, column=0, sticky="nsew")
 
@@ -758,13 +847,21 @@ class BattLabApp(ctk.CTk):
                         checkbox_width=18, checkbox_height=18, font=self._f_label,
                         **self.check_kw).grid(row=1, column=0, columnspan=2, sticky="w", pady=1)
 
+        self.trigger_source_var = ctk.StringVar(value=STR["trigger_source_current"])
+        self.trigger_source_combo = ctk.CTkComboBox(
+            body, variable=self.trigger_source_var,
+            values=[STR["trigger_source_current"]] + [f"Pin D{i}" for i in range(8)],
+            state="readonly", command=self._on_trigger_source_change, **self.combo_kw)
+        self._row(body, STR["trigger_source"], self.trigger_source_combo, 2,
+                  tooltip="Elige si el disparo usa el umbral de corriente o uno de los 8 pines digitales de entrada del PPK2 (D0–D7, flanco ascendente).")
+
         self.trigger_ma_var = ctk.StringVar(value="1.0")
-        self._row(body, STR["trigger_level"],
-                  ctk.CTkEntry(body, textvariable=self.trigger_ma_var, **self.entry_kw), 2,
+        self.trigger_ma_entry = ctk.CTkEntry(body, textvariable=self.trigger_ma_var, **self.entry_kw)
+        self._row(body, STR["trigger_level"], self.trigger_ma_entry, 3,
                   tooltip="Disparo por flanco ascendente: inicia cuando la corriente supera el umbral; termina cuando cae por debajo (con margen) o por timeout.")
 
         btns = ctk.CTkFrame(body, fg_color="transparent")
-        btns.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(3, 1))
+        btns.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(3, 1))
         btns.grid_columnconfigure((0, 1), weight=1)
         self.cap_active_btn = ctk.CTkButton(btns, text=STR["capture_active"], height=26,
                                             command=self._capture_active, **self.btn_primary)
@@ -774,19 +871,19 @@ class BattLabApp(ctk.CTk):
         self.stop_active_btn.grid(row=0, column=1, padx=2, sticky="ew")
 
         self.active_progress = ctk.CTkProgressBar(body, **self.progress_kw)
-        self.active_progress.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(4, 1))
+        self.active_progress.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(4, 1))
         self.active_progress.set(0)
         self.active_progress_label = ctk.CTkLabel(body, text="", text_color=c["muted"],
                                                   anchor="w", justify="left", font=self._f_small)
-        self.active_progress_label.grid(row=5, column=0, columnspan=2, sticky="w")
+        self.active_progress_label.grid(row=6, column=0, columnspan=2, sticky="w")
 
         self.active_stats_label = ctk.CTkLabel(body, text=STR["stats_active"], text_color=c["muted"],
                                                anchor="w", justify="left", font=self._f_small)
-        self.active_stats_label.grid(row=6, column=0, columnspan=2, sticky="w", pady=(1, 0))
+        self.active_stats_label.grid(row=7, column=0, columnspan=2, sticky="w", pady=(1, 0))
 
         ctk.CTkButton(body, text=STR["apply_selection_active"], height=26,
                       command=lambda: self._apply_selection_to_optimized("active"),
-                      **self.btn_outline).grid(row=7, column=0, columnspan=2, sticky="ew", pady=(3, 0))
+                      **self.btn_outline).grid(row=8, column=0, columnspan=2, sticky="ew", pady=(3, 0))
 
     def _build_step3(self, parent):
         c = self.colors
@@ -1036,6 +1133,18 @@ class BattLabApp(ctk.CTk):
             brownout_pause_s=max(0.1, self._float(self.brownout_pause_var.get(), 3.0)),
             brownout_drop_ratio=max(0.01, min(0.99, self._float(self.brownout_drop_var.get(), 0.5))),
         )
+
+    def _selected_trigger_pin(self) -> Optional[int]:
+        val = (self.trigger_source_var.get() or "").strip()
+        if val.startswith("Pin D") and len(val) == 6 and val[5].isdigit():
+            pin = int(val[5])
+            if 0 <= pin <= 7:
+                return pin
+        return None
+
+    def _on_trigger_source_change(self, _=None):
+        is_digital = self._selected_trigger_pin() is not None
+        self.trigger_ma_entry.configure(state="disabled" if is_digital else "normal")
 
     def _on_sweep_mode_change(self, _=None):
         try:
@@ -1949,9 +2058,12 @@ class BattLabApp(ctk.CTk):
             duration = max(0.1, self._float(self.active_dur_var.get(), 10.0))
             mode = "trigger" if self.use_trigger_var.get() else "fixed"
             trig_ma = max(0.001, self._float(self.trigger_ma_var.get(), 1.0))
+            trig_pin = self._selected_trigger_pin()
             cfg = CaptureConfig(
                 mode=mode,
                 duration_s=duration,
+                trig_source="digital" if trig_pin is not None else "current",
+                trig_digital_pin=trig_pin if trig_pin is not None else 0,
                 trig_current_ma=trig_ma,
                 trig_stop_below_ma=trig_ma * 0.8,
                 trig_max_s=max(duration, 30.0),
@@ -2514,6 +2626,11 @@ class BattLabApp(ctk.CTk):
                 "active_duration_s": self._float(self.active_dur_var.get(), 10),
                 "sleep_duration_s": self._float(self.sleep_dur_var.get(), 10),
                 "trigger_mode": bool(self.use_trigger_var.get()),
+                "trigger_source": (
+                    f"D{self._selected_trigger_pin()}"
+                    if self._selected_trigger_pin() is not None
+                    else "current"
+                ),
                 "trigger_ma": self._float(self.trigger_ma_var.get(), 1.0),
             },
             "captured": {k: gcap(k) for k in self.res_rows.keys()},
@@ -2614,6 +2731,13 @@ class BattLabApp(ctk.CTk):
                 self.sleep_dur_var.set(str(cs["sleep_duration_s"]))
             if "trigger_mode" in cs:
                 self.use_trigger_var.set(bool(cs["trigger_mode"]))
+            if "trigger_source" in cs:
+                src = str(cs["trigger_source"]).strip().upper()
+                if src.startswith("D") and len(src) == 2 and src[1].isdigit() and 0 <= int(src[1]) <= 7:
+                    self.trigger_source_var.set(f"Pin {src}")
+                else:
+                    self.trigger_source_var.set(STR["trigger_source_current"])
+                self._on_trigger_source_change()
             if "trigger_ma" in cs:
                 self.trigger_ma_var.set(str(cs["trigger_ma"]))
         cap = data.get("captured", {})

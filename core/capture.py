@@ -128,7 +128,9 @@ class CaptureConfig:
     # mode: "fixed" or "trigger"
     mode: str = "fixed"
     duration_s: float = 10.0
-    # trigger settings (mA)
+    # trigger settings
+    trig_source: str = "current"  # "current" or "digital"
+    trig_digital_pin: int = 0  # 0..7 (D0..D7)
     trig_current_ma: float = 1.0
     trig_stop_below_ma: Optional[float] = None  # if None uses trig_current_ma
     trig_pre_s: float = 0.0
@@ -317,11 +319,26 @@ class CaptureThread(threading.Thread):
 
     def _run_trigger_capture(self, chunks: List[np.ndarray], sr: int) -> CaptureResult:
         cfg = self.config
+        is_digital = (cfg.trig_source or "current").lower() == "digital"
+        pin = max(0, min(7, int(cfg.trig_digital_pin)))
+        pin_mask = 1 << pin
         thresh = float(cfg.trig_current_ma) * 1000.0  # to uA
         stop_below = float(cfg.trig_stop_below_ma if cfg.trig_stop_below_ma is not None else cfg.trig_current_ma) * 1000.0
         max_samples = max(1, int(cfg.trig_max_s * sr))
         pre_samples = max(0, int(cfg.trig_pre_s * sr))
         post_samples = max(0, int(cfg.trig_post_s * sr))
+
+        wait_note = f"Esperando disparo (D{pin})..." if is_digital else "Esperando disparo..."
+        no_trig_stop_msg = (
+            f"La captura se detuvo sin recibir disparo en el pin D{pin}."
+            if is_digital
+            else "La captura se detuvo sin alcanzar el umbral de disparo."
+        )
+        no_trig_empty_msg = (
+            f"No se recibió disparo en el pin D{pin}; no se generó una captura."
+            if is_digital
+            else "No se alcanzó el umbral de disparo; no se generó una captura."
+        )
 
         # rolling pre-trigger buffer (uA)
         pre_buf = np.empty((0,), dtype=np.float32)
@@ -331,12 +348,12 @@ class CaptureThread(threading.Thread):
         last_emit = 0.0
         last_data = time.monotonic()
         started = last_data
-        self.msg_queue.put({"type": "status", "note": "Esperando disparo..."})
+        self.msg_queue.put({"type": "status", "note": wait_note})
 
         while not self._stop_event.is_set() and collected < max_samples:
             if time.monotonic() - started >= float(cfg.trig_max_s):
                 break
-            samples_uA, _bits = self._read_samples()
+            samples_uA, bits = self._read_samples()
             if not samples_uA:
                 if time.monotonic() - last_data > 5.0:
                     raise RuntimeError("No se reciben muestras del PPK2 durante 5 segundos. Verifica la conexión USB y vuelve a intentar.")
@@ -345,9 +362,22 @@ class CaptureThread(threading.Thread):
             last_data = time.monotonic()
             arr = np.asarray(samples_uA, dtype=np.float32)
 
+            if is_digital:
+                if len(bits) >= arr.size:
+                    bits_arr = np.asarray(bits[:arr.size], dtype=np.uint8)
+                else:
+                    bits_arr = np.zeros(arr.size, dtype=np.uint8)
+                    if bits:
+                        bits_arr[:len(bits)] = np.asarray(bits, dtype=np.uint8)
+                trig_cond = (bits_arr & pin_mask) != 0
+                stop_cond = ~trig_cond
+            else:
+                trig_cond = arr >= thresh
+                stop_cond = arr < stop_below
+
             if not triggered:
-                # Look for rising edge above threshold
-                above = np.where(arr >= thresh)[0]
+                # Look for rising edge
+                above = np.where(trig_cond)[0]
                 if above.size == 0:
                     # keep only pre-trigger tail
                     if pre_samples > 0:
@@ -355,7 +385,7 @@ class CaptureThread(threading.Thread):
                     # progress: waiting
                     now = time.time()
                     if now - last_emit >= 0.2:
-                        self.msg_queue.put({"type": "progress", "samples": 0, "target": 1, "percent": 0.0, "note": "Esperando disparo..."})
+                        self.msg_queue.put({"type": "progress", "samples": 0, "target": 1, "percent": 0.0, "note": wait_note})
                         last_emit = now
                     continue
                 # Triggered
@@ -372,19 +402,15 @@ class CaptureThread(threading.Thread):
                     to_take = np.concatenate([combined_pre, arr[trig_idx:]])
                 chunks.append(to_take.astype(np.float32))
                 collected += to_take.size
-                # if trigger condition already ended inside this chunk, handle post
-                below_after = np.where(to_take < stop_below)[0]
-                # find when it falls below after being above: look from the point where above occurred
-                # simple approach: after we see it fall below, count post samples
                 post_remaining = None
             else:
                 chunks.append(arr)
                 collected += arr.size
-                # determine stop condition: fallen below threshold -> collect post samples then stop
+                # determine stop condition: fallen below threshold / pin LOW -> collect post samples then stop
                 if post_remaining is None:
-                    if np.any(arr < stop_below):
-                        # start counting post samples from the first below-threshold index
-                        idx = int(np.where(arr < stop_below)[0][0])
+                    if np.any(stop_cond):
+                        # start counting post samples from the first falling-edge index
+                        idx = int(np.where(stop_cond)[0][0])
                         already_post = arr.size - idx
                         post_remaining = max(0, post_samples - already_post)
                         if post_remaining == 0:
@@ -396,11 +422,11 @@ class CaptureThread(threading.Thread):
 
             now = time.time()
             if now - last_emit >= 0.1:
-                self.msg_queue.put({"type": "progress", "samples": collected, "target": max_samples, "percent": min(99.0, 100.0 * collected / max_samples), "note": "Capturando (disparo)..."} )
+                self.msg_queue.put({"type": "progress", "samples": collected, "target": max_samples, "percent": min(99.0, 100.0 * collected / max_samples), "note": "Capturando (disparo)..."})
                 last_emit = now
 
         if not triggered:
-            raise RuntimeError("La captura se detuvo sin alcanzar el umbral de disparo.")
+            raise RuntimeError(no_trig_stop_msg)
         if chunks:
             data_uA = np.concatenate(chunks)
         else:
@@ -410,6 +436,6 @@ class CaptureThread(threading.Thread):
             data_uA = data_uA[:max_samples]
         data_ma = ua_to_ma(data_uA.astype(np.float64))
         if data_ma.size == 0:
-            raise RuntimeError("No se alcanzó el umbral de disparo; no se generó una captura.")
+            raise RuntimeError(no_trig_empty_msg)
         self._emit_progress(data_ma.size, max_samples, "Completo")
         return CaptureResult(samples_ma=data_ma, sample_rate_hz=sr, config=cfg)

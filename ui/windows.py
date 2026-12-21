@@ -276,7 +276,7 @@ class HelpWindow(ctk.CTkToplevel):
         super().__init__(master)
         self.colors = colors
         self._closed = False
-        self.title("Ayuda de BattLab PPK2")
+        self.title(STR["help_title"])
         self.configure(fg_color=colors["bg"])
         self.resizable(True, True)
         self.minsize(900, 620)
@@ -288,20 +288,22 @@ class HelpWindow(ctk.CTkToplevel):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
 
-        ctk.CTkLabel(self, text="Ayuda de BattLab PPK2",
+        ctk.CTkLabel(self, text=STR["help_title"],
                      font=ctk.CTkFont(size=19, weight="bold"),
                      text_color=colors["accent"]).grid(
             row=0, column=0, sticky="w", padx=18, pady=(12, 4))
         self.tabs = ctk.CTkTabview(self, fg_color=colors["panel"])
         self.tabs.grid(row=1, column=0, sticky="nsew", padx=12, pady=6)
-        for name in ("Secciones", "Barrido", "Fórmulas", "Efectos de opciones"):
+        tab_sec = STR["help_tab_sections"]
+        tab_swp = STR["help_tab_sweep"]
+        tab_frm = STR["help_tab_formulas"]
+        for name in (tab_sec, tab_swp, tab_frm):
             self.tabs.add(name)
-        self._build_sections_tab(self.tabs.tab("Secciones"))
-        self._build_sweep_tab(self.tabs.tab("Barrido"))
-        self._build_formulas_tab(self.tabs.tab("Fórmulas"))
-        self._build_effects_tab(self.tabs.tab("Efectos de opciones"))
+        self._build_sections_tab(self.tabs.tab(tab_sec))
+        self._build_sweep_tab(self.tabs.tab(tab_swp))
+        self._build_formulas_tab(self.tabs.tab(tab_frm))
 
-        ctk.CTkButton(self, text="Cerrar", width=100, height=28,
+        ctk.CTkButton(self, text=STR["close"], width=100, height=28,
                       command=self.close, **_primary_btn(colors)).grid(
             row=2, column=0, sticky="e", padx=16, pady=(2, 12))
         _center_over(self, master, 1160, 790)
@@ -330,138 +332,18 @@ class HelpWindow(ctk.CTkToplevel):
 
     def _build_sections_tab(self, parent):
         page = self._scroll_page(parent)
-        self._block(page, "Barra superior y conexión",
-                    "El indicador muestra si el PPK2 está conectado. Refrescar busca puertos; Conectar abre el puerto seleccionado. Source hace que el PPK2 alimente el DUT y mida su consumo; Ampere se usa para medir una fuente externa. El terminal TX/RX muestra comandos y datos seriales para diagnosticar la comunicación.")
-        self._block(page, "Batería y perfil SOC/OCV",
-                    "Selecciona el perfil CSV de la química que quieres representar. Capacidad nominal, número de celdas en serie/paralelo y voltaje de corte definen la capacidad disponible y el rango de trabajo. La curva SOC/OCV muestra el voltaje de circuito abierto del perfil; durante un barrido también puede mostrar el voltaje programado en el PPK2.")
-        self._block(page, "Salida y capturas",
-                    "Configura el voltaje y enciende la salida antes de medir. Captura activa registra el consumo en el estado activo del DUT; Captura sleep registra su estado de bajo consumo. Las gráficas muestran corriente contra tiempo y las estadísticas resumen promedio, mínimo y máximo. Aísla UART, USB o debugger si ofrecen un camino alternativo a tierra que evite el medidor.")
-        self._block(page, "Optimizado y resultados",
-                    "Optimizado permite cambiar corrientes y duraciones hipotéticas y recalcular una vida estimada. Los gráficos SOC/OCV y de consumo ayudan a comparar escenarios; el resultado es un cálculo basado en las mediciones y el perfil seleccionados, no una descarga física de una batería real.")
-        self._block(page, "Ventana de resultado del barrido",
-                    "I promedio, activa y sleep vs V compara las corrientes por nivel de voltaje. La vida acumulada vs SOC suma las horas estimadas al recorrer el perfil. La tabla contiene los valores usados en cada tramo; los puntos rojos señalan alertas del detector y no son muestras adicionales. Si la curva cubre poco SOC, habrá pocos puntos y la vida integrada representará solo ese intervalo.")
+        for title, body in STR["help_sections_blocks"]:
+            self._block(page, title, body)
 
     def _build_sweep_tab(self, parent):
         page = self._scroll_page(parent)
-        self._block(page, "Escalonado",
-                    "Fija un voltaje en cada punto SOC, espera la estabilización y captura corriente activa y sleep. Es el modo más fácil de interpretar y comparar; tarda más porque mide cada punto por separado.")
-        self._block(page, "Rápido",
-                    "Usa capturas sleep más cortas para reducir el tiempo. La corriente promedio se pondera con el período de reposo real configurado; el cálculo no espera todo ese reposo. Puede perder eventos poco frecuentes.")
-        self._block(page, "Rampa comprimida",
-                    "Cambia el voltaje continuamente entre inicio y fin. La velocidad controla cuánto tarda el recorrido; no se detiene para estabilizar cada nivel. Agrupa las muestras observadas por SOC y calcula I promedio a partir de la corriente medida durante la rampa. Usa una velocidad baja si quieres más observaciones en cada zona.")
-        self._block(page, "Puntos, distribución y tiempos de captura",
-                    "Puntos define la resolución SOC de la curva; más puntos dan más detalle y aumentan el tiempo de Escalonado/Rápido. Uniforme reparte los puntos en SOC; Cerca del corte concentra resolución cerca del voltaje de corte. Duración activa y Captura sleep son los tiempos efectivamente medidos. Reposo real es el tiempo que representa el DUT para la ponderación de Escalonado/Rápido.")
-        self._block(page, "Estabilización y caída por ESR",
-                    "Espera fija pausa después de cambiar el voltaje. La estabilización automática mide variaciones y espera hasta cumplir la tolerancia o el máximo configurado. Criterio de caída por ESR elige corriente pico, promedio o ninguna para estimar la caída interna del perfil.")
-        self._block(page, "Opciones de rampa",
-                    "V inicio y V fin delimitan el recorrido. Velocidad se expresa en mV/s: 1 mV/s cambia 1 mV por segundo. Paso máx. no es el incremento real de tensión; es una referencia para la velocidad recomendada y el tamaño de lectura. Período evento activo se usa junto con ese paso para emitir el aviso de velocidad. Micro-pasos con stop/restart reinicia la medición al cambiar tensión y puede ayudar con ciertos dispositivos, pero aumenta la duración.")
-        self._block(page, "Brownout y seguridad",
-                    "Brownout reduce el voltaje por pasos para localizar una caída o reinicio del DUT. Paso determina cuánto baja cada vez; Pausa indica cuánto espera antes de comprobar; Caída relativa define la reducción de corriente que se toma como señal. Puede reiniciar el DUT o afectar escrituras: guarda el trabajo y úsalo solo si puedes tolerar el reinicio.")
+        for title, body in STR["help_sweep_blocks"]:
+            self._block(page, title, body)
 
     def _build_formulas_tab(self, parent):
         page = self._scroll_page(parent)
-        self._block(page, "Corriente promedio para dos estados",
-                    "Escalonado y Rápido ponderan las mediciones por duración: I_prom = (I_activa × t_activa + I_sleep × t_sleep) / (t_activa + t_sleep). Las duraciones deben representar el uso real del DUT. Rampa usa el promedio temporal de las muestras observadas en cada tramo de SOC.")
-        self._block(page, "Voltaje bajo carga y ESR",
-                    "Para una celda, V_carga ≈ OCV(SOC) − I_ref × ESR. I_ref se convierte de mA a A; para un pack se aplican celdas en serie y paralelo: V_pack ≈ N_serie × [OCV − (I_ref/1000) × ESR/N_paralelo]. Si eliges criterio Ninguno, no se aplica esta corrección.")
-        self._block(page, "Capacidad efectiva",
-                    "El perfil determina el SOC aproximado al que la OCV cruza el corte. La implementación conserva la regla discreta del perfil: C_efectiva ≈ C_nominal × (1 − SOC_corte/100) × N_paralelo. Es una aproximación basada en los puntos del CSV; la capacidad real depende de la celda, temperatura y carga.")
-        self._block(page, "Vida simple e integrada",
-                    "Método simple: t_horas = C_efectiva(mAh) / I_prom(mA). El barrido integrado suma intervalos: ΔQ_i = C_nominal × N_paralelo × ΔSOC/100; Δt_i = ΔQ_i/I_media; T = ΣΔt_i. I_media del intervalo es el promedio de la corriente en sus dos extremos. Días = horas/24.")
-        self._block(page, "Qué representan las anomalías",
-                    "Las alertas se infieren de la traza de corriente: cambios de duración, nivel sleep, picos o interrupciones compatibles con reinicios. Son indicios estadísticos para revisar, no una confirmación de que el DUT se haya reiniciado.")
-
-    def _build_effects_tab(self, parent):
-        parent.grid_columnconfigure((0, 1), weight=1, uniform="help-effects")
-        parent.grid_rowconfigure(1, weight=1)
-        controls = ctk.CTkFrame(parent, fg_color="transparent")
-        controls.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=6)
-        controls.grid_columnconfigure((0, 1), weight=1)
-
-        self.speed_label = ctk.CTkLabel(controls, text="Velocidad: 5 mV/s",
-                                        text_color=self.colors["text"])
-        self.speed_label.grid(row=0, column=0, sticky="w", padx=8)
-        self.speed_slider = ctk.CTkSlider(
-            controls, from_=1, to=25, number_of_steps=24,
-            progress_color=self.colors["accent"])
-        self.speed_slider.set(5)
-        self.speed_slider.grid(row=1, column=0, sticky="ew", padx=8, pady=(1, 8))
-
-        self.sleep_label = ctk.CTkLabel(controls, text="Reposo representado: 60 s",
-                                        text_color=self.colors["text"])
-        self.sleep_label.grid(row=0, column=1, sticky="w", padx=8)
-        self.sleep_slider = ctk.CTkSlider(
-            controls, from_=0, to=120, number_of_steps=24,
-            progress_color=self.colors["accent2"])
-        self.sleep_slider.set(60)
-        self.sleep_slider.grid(row=1, column=1, sticky="ew", padx=8, pady=(1, 8))
-
-        ramp_frame = ctk.CTkFrame(parent, fg_color=self.colors["panel_alt"], corner_radius=7)
-        ramp_frame.grid(row=1, column=0, sticky="nsew", padx=(8, 4), pady=4)
-        avg_frame = ctk.CTkFrame(parent, fg_color=self.colors["panel_alt"], corner_radius=7)
-        avg_frame.grid(row=1, column=1, sticky="nsew", padx=(4, 8), pady=4)
-        self.ramp_effect_plot = MplPlot(
-            ramp_frame, title="Duración de una rampa de 1 V", xlabel="Velocidad (mV/s)",
-            ylabel="Tiempo (min)", colors=self.colors, figsize=(5.0, 3.6),
-            show_toolbar=False, save_name="ayuda_velocidad_rampa")
-        self.ramp_effect_plot.widget.pack(fill="both", expand=True, padx=6, pady=6)
-        self.average_effect_plot = MplPlot(
-            avg_frame, title="Efecto del reposo en I promedio", xlabel="Reposo real (s)",
-            ylabel="I promedio (mA)", colors=self.colors, figsize=(5.0, 3.6),
-            show_toolbar=False, save_name="ayuda_corriente_ponderada")
-        self.average_effect_plot.widget.pack(fill="both", expand=True, padx=6, pady=6)
-        self.speed_slider.configure(command=self._update_effects)
-        self.sleep_slider.configure(command=self._update_effects)
-
-        ctk.CTkLabel(
-            parent,
-            text=("Ejemplo didáctico, no una medición: carga activa = 42 mA, sleep = 0,5 mA, "
-                  "actividad = 1 s y rampa = 1 V. En Escalonado, más puntos aumenta el detalle "
-                  "y el tiempo de captura; el reposo real afecta I promedio aunque se mida durante "
-                  "menos segundos. En Rampa, bajar la velocidad alarga el recorrido y da más "
-                  "tiempo de observación por zona."),
-            text_color=self.colors["muted"], wraplength=1050, justify="left", anchor="w",
-            font=ctk.CTkFont(size=10),
-        ).grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=(4, 10))
-        self._update_effects()
-
-    def _update_effects(self, _value=None):
-        speed = max(1.0, float(self.speed_slider.get()))
-        sleep_s = max(0.0, float(self.sleep_slider.get()))
-        active_ma, sleep_ma, active_s = 42.0, 0.5, 1.0
-        speeds = list(range(1, 26))
-        ramp_min = [1000.0 / (value * 60.0) for value in speeds]
-        selected_min = 1000.0 / speed / 60.0
-        self.speed_label.configure(
-            text=f"Velocidad: {speed:g} mV/s · 1 V tarda {selected_min:.1f} min")
-        self.ramp_effect_plot.clear()
-        self.ramp_effect_plot.plot_line(speeds, ramp_min, color=self.colors["accent"],
-                                        linewidth=1.5, label="Duración estimada")
-        self.ramp_effect_plot.plot_points([speed], [selected_min],
-                                          color=self.colors["danger"], size=35,
-                                          label="Selección")
-        self.ramp_effect_plot.ax.legend(
-            loc="best", fontsize=7, facecolor=self.colors["panel"],
-            edgecolor=self.colors["grid"], labelcolor=self.colors["plot_fg"])
-        self.ramp_effect_plot.draw()
-
-        avg_ma = (active_ma * active_s + sleep_ma * sleep_s) / (active_s + sleep_s)
-        sleep_values = list(range(0, 121, 5))
-        currents = [(active_ma * active_s + sleep_ma * t) / (active_s + t)
-                    for t in sleep_values]
-        self.sleep_label.configure(
-            text=f"Reposo representado: {sleep_s:g} s · I prom = {avg_ma:.2f} mA")
-        self.average_effect_plot.clear()
-        self.average_effect_plot.plot_line(
-            sleep_values, currents, color=self.colors["accent2"], linewidth=1.5,
-            label="I prom ponderada")
-        self.average_effect_plot.plot_points([sleep_s], [avg_ma],
-                                             color=self.colors["danger"], size=35,
-                                             label="Selección")
-        self.average_effect_plot.ax.legend(
-            loc="best", fontsize=7, facecolor=self.colors["panel"],
-            edgecolor=self.colors["grid"], labelcolor=self.colors["plot_fg"])
-        self.average_effect_plot.draw()
+        for title, body in STR["help_formulas_blocks"]:
+            self._block(page, title, body)
 
     def close(self):
         if self._closed:
