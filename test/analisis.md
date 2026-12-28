@@ -171,3 +171,73 @@ Durante el ensayo se detectaron y corrigieron dos fallos reales:
 ## Conclusión
 
 Se validaron con hardware real todas las funcionalidades: conexión, calibración, captura, ley de Ohm, salida ON/OFF, cambio de modo, barrido escalonado y rápido, rampa continua y con micro-pasos, detección de ciclos, brownout, cancelación, restauración de voltaje y persistencia JSON/CSV. Los valores tienen sentido físico dentro de las limitaciones documentadas: el único desajuste sistemático (+23 % en corrientes de ~0,4 mA) es una característica de calibración del PPK2, reproducible y explicada, no un defecto del software.
+
+---
+
+## Ensayo `test_lipo`: Rampa LiPo (4,2 → 2,5 V) vs fuel gauge MAX
+
+Archivos en `test/test_lipo/`:
+- `barrido_descarga_curva.csv` (65 447 muestras, `t = 0,03 → 3399,1 s`, `V_set = 4,200 → 2,500 V` a `0,5 mV/s`).
+- `barrido_descarga.csv` / `.json` (resumen agrupado en 8 bins de SOC).
+- `graphs_20261228_140500.csv` (569 muestras del gauge MAX, `13:07:19 → 14:04:59`).
+- `history.csv` (registro de eventos de protección del gauge).
+
+### 1. Comparativa de corriente vs voltaje (carga activa, pre-corte)
+
+Para el PPK2 se compara la envolvente activa (`i_avg ≥ 20 mA`, sin las caídas a ~0 mA) contra `|Current|` del gauge MAX en ventanas de `100 mV`:
+
+| Rango V | PPK2 activa (mA) | PPK2 V/I (Ω) | MAX (mA) | MAX V/I (Ω) | Dif. (mA) | Dif. (%) |
+|---|---:|---:|---:|---:|---:|---:|
+| 4,1–4,2 V | 47,54 | 87,3 | 42,93 | 96,3 | +4,61 | +10,7 % |
+| 4,0–4,1 V | 46,40 | 87,3 | 42,07 | 96,3 | +4,33 | +10,3 % |
+| 3,9–4,0 V | 45,15 | 87,5 | 41,15 | 96,0 | +4,01 | +9,7 % |
+| 3,8–3,9 V | 43,72 | 88,1 | 39,94 | 96,4 | +3,77 | +9,4 % |
+| 3,7–3,8 V | 42,36 | 88,5 | 38,87 | 96,6 | +3,49 | +9,0 % |
+| 3,6–3,7 V | 41,09 | 88,8 | 38,10 | 95,8 | +2,99 | +7,8 % |
+| 3,5–3,6 V | 36,52 | 97,2 | 36,89 | 96,3 | −0,37 | −1,0 % |
+| 3,4–3,5 V | 34,84 | 99,0 | 35,71 | 96,5 | −0,86 | −2,4 % |
+| 3,3–3,4 V | 33,75 | 99,2 | 34,66 | 96,4 | −0,91 | −2,6 % |
+| 3,2–3,3 V | 32,70 | 99,4 | 33,57 | 97,0 | −0,87 | −2,6 % |
+| 3,1–3,2 V | 31,62 | 99,6 | 32,67 | 96,5 | −1,05 | −3,2 % |
+| 3,0–3,1 V | 30,57 | 99,8 | 31,79 | 96,3 | −1,22 | −3,8 % |
+| 2,9–3,0 V | 29,53 | 99,9 | 30,36 | 97,1 | −0,83 | −2,7 % |
+| 2,8–2,9 V | 28,49 | 100,0 | 29,65 | 96,6 | −1,16 | −3,9 % |
+| 2,7–2,8 V | 27,87 | 100,2 | 28,93 | 95,8 | −1,06 | −3,7 % |
+
+- **Salto de escala del PPK2 en ~3,585 V (`~40 mA`)**: la relación `V/I` del PPK2 salta de **88,6 Ω** (`40,48 mA` a `3,588 V`) a **98,7 Ω** (`36,28 mA` a `3,582 V`). Por debajo de `3,585 V`, el PPK2 coincide con una carga de `99–100 Ω` y queda a solo **−2,4 % a −3,9 %** del gauge MAX (que mantiene `~96,3 Ω` constantes en todo el recorrido). Por encima de `3,585 V`, el PPK2 sobreestima entre **+7,8 % y +10,7 %**.
+
+### 2. Evento de corte por bajo voltaje (UVP)
+
+La coincidencia temporal entre ambos instrumentos es prácticamente exacta:
+
+- **PPK2** (`barrido_descarga_curva.csv`): última muestra activa en `t = 2831,75 s` (`47 min 12 s`), `V_set = 2784 mV`, `I = 27,78 mA`. Luego cae a `9,83 mA` y se estabiliza en **`0,10 mA`** medios hasta `2,500 V`.
+- **Gauge MAX** (`graphs_20261228_140500.csv`): última muestra activa en `t = 2833,02 s` (`47 min 13 s`), `VCell = 2,738 V`, `I = −28,44 mA`. Luego pasa a `+0,62 mA` (`~0 mA`).
+- **`history.csv`**: `13:06:49 R_LOAD ON` → `13:54:32 -DIS FET` (`Prot=0x0000`, `2863 s`) → `13:54:34 +UVP` (`Prot=0x0008`, `2865 s`).
+
+La diferencia de **46 mV** entre `V_set = 2,784 V` (PPK2) y `VCell = 2,738 V` (MAX) es coherente con la caída óhmica en los shunts internos del PPK2 y cables a `~28 mA`.
+
+### 3. Diagnóstico de las caídas a `0 mA` en la curva del PPK2
+
+Antes del corte (`0..2831,8 s`, `54 629` filas):
+- `4 190` filas (**7,67 %**) están en `≤ 0,5 mA` (`4 171` con `−0,0014 mA`).
+- `1 957` filas (**3,58 %**) están entre `0,5` y `20 mA`.
+- De las `1 957` caídas intermedias, **`1 314` (67 %) coinciden exactamente con el instante en que `set_voltage_mv()` baja `1 mV`**, con un pico típico de `~53,4 mA` seguido de uno o varios bloques en `−0,0014 mA`.
+- La proporción de muestras en `~0 mA` crece de forma continua a medida que baja la tensión:
+
+| Rango V | Filas en `≤ 0,5 mA` | % del tramo | Media cruda (mA) | Mediana (mA) | Media activa `≥20 mA` |
+|---|---:|---:|---:|---:|---:|
+| 4,1–4,2 V | 22 / 3883 | 0,6 % | 46,91 | 47,87 | 47,54 |
+| 3,9–4,0 V | 20 / 3874 | 0,5 % | 43,84 | 45,27 | 45,15 |
+| 3,7–3,8 V | 106 / 3870 | 2,7 % | 40,00 | 42,47 | 42,36 |
+| 3,5–3,6 V | 225 / 3866 | 5,8 % | 33,29 | 35,99 | 36,52 |
+| 3,3–3,4 V | 359 / 3850 | 9,3 % | 29,59 | 33,82 | 33,75 |
+| 3,1–3,2 V | 502 / 3841 | 13,1 % | 26,56 | 31,59 | 31,62 |
+| 2,8–2,9 V | 689 / 3832 | 18,0 % | 22,46 | 28,33 | 28,49 |
+
+La causa principal es que `run_ramp()` llama a `device.capture_samples(dt, 0.0)` **sin descartar transitorio (`discard_s = 0`)** tras cada cambio de `1 mV`, y en cada salto del regulador el PPK2 / la etapa de protección del DUT tarda entre `~50 ms` y `~700 ms` (hasta 15 bloques consecutivos en `2,8–2,9 V`) en recuperar la corriente.
+
+### 4. Cómo mitigarlo y filtrar las espigas
+
+1. **Descarte post-cambio en `run_ramp()`**: no basta con bajar la velocidad de la rampa si no se descartan los primeros `150–300 ms` (o hasta `~1 s` en tensiones bajas) posteriores a cada `set_voltage_mv()`.
+2. **Mediana por ventana / bin en lugar de media aritmética**: como se ve en la tabla anterior, incluso con un `18 %` de caídas a `0 mA` en `2,8–2,9 V`, la **mediana (`28,33 mA`)** coincide prácticamente con la media activa filtrada (`28,49 mA`), mientras que la media cruda cae a `22,46 mA`.
+3. **Filtro visual / de outliers**: conservar la traza cruda en el CSV para auditoría y ofrecer un filtro de mediana móvil o percentil para el gráfico y el resumen.

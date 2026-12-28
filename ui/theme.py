@@ -160,6 +160,7 @@ STR_ES = {
     "ramp_speed": "Velocidad (mV/s)",
     "ramp_max_step": "Paso máx. (mV)",
     "ramp_active_period": "Período evento activo (s)",
+    "ramp_settle_s": "Espera post-paso (s)",
     "ramp_restart": "Micro-pasos con stop/restart",
     "ramp_continuous_note": (
         "Rampa continua: no espera la estabilización entre voltajes. "
@@ -488,6 +489,7 @@ STR_EN = {
     "ramp_speed": "Speed (mV/s)",
     "ramp_max_step": "Max step (mV)",
     "ramp_active_period": "Active event period (s)",
+    "ramp_settle_s": "Post-step wait (s)",
     "ramp_restart": "Micro-steps with stop/restart",
     "ramp_continuous_note": (
         "Continuous ramp: does not wait for settling between voltages. "

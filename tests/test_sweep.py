@@ -317,3 +317,34 @@ def test_ramp_preserves_and_exports_full_trace(tmp_path):
     assert lines[0] == "time_s,voltage_mv,voltage_v,i_avg_ma,i_peak_ma"
     assert len(lines) == 5
     assert lines[-1].startswith("3.0000,2500.00,2.5000,25.000000,26.000000")
+
+
+def test_ramp_discards_transient_on_voltage_step(monkeypatch):
+    from core.sweep import run_ramp
+
+    now = [0.0]
+    monkeypatch.setattr("core.sweep.time.monotonic", lambda: now[0])
+
+    class _DiscardSpy(ScriptedDevice):
+        def __init__(self, current_fn):
+            super().__init__(current_fn)
+            self.calls = []
+
+        def capture_samples(self, duration_s: float, discard_s: float = 0.0):
+            self.calls.append((self.current_mv, discard_s))
+            now[0] += 0.25
+            return super().capture_samples(duration_s, discard_s)
+
+    dev = _DiscardSpy(lambda mv: mv / 100.0)
+    cfg = make_config(
+        mode="ramp",
+        ramp_start_v=4.0,
+        ramp_end_v=3.95,
+        ramp_speed_mv_s=100.0,
+        ramp_max_step_mv=25.0,
+        ramp_settle_s=0.35,
+    )
+    run_ramp(cfg, PROFILE, dev)
+    # Initial capture uses transient_discard_s; step captures pass ramp_settle_s=0.35
+    discards_after_init = [d for _, d in dev.calls[1:]]
+    assert any(math.isclose(d, 0.35, abs_tol=1e-9) for d in discards_after_init)

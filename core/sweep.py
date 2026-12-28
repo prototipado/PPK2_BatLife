@@ -303,6 +303,7 @@ class SweepConfig:
     ramp_speed_mv_s: float = DEFAULT_RAMP_SPEED_MV_S
     ramp_max_step_mv: float = DEFAULT_MAX_STEP_MV
     ramp_active_period_s: float = 1.0
+    ramp_settle_s: float = 0.30           # discard transient samples after each V step
     ramp_restart_each_step: bool = False  # fallback for device-specific safety
     cycle_threshold_ma: float = 1.0
     # Brownout discovery
@@ -825,6 +826,7 @@ def run_ramp(
             f"por evento activo.")
 
     max_step = max(1.0, float(config.ramp_max_step_mv))
+    ramp_settle = max(0.0, float(config.ramp_settle_s))
     # One chunk never advances more than half a maximum step.
     dt = min(0.05, max(0.005, max_step / speed * 0.5))
     delta = float(end_mv - start_mv)
@@ -856,13 +858,17 @@ def run_ramp(
             elapsed = time.monotonic() - started
             target_mv = int(round(start_mv + direction * speed * elapsed))
             target_mv = max(min(start_mv, end_mv), min(max(start_mv, end_mv), target_mv))
-            if target_mv != current_mv:
+            stepped = target_mv != current_mv
+            if stepped:
                 if config.ramp_restart_each_step and hasattr(device, "restart_measure"):
                     device.restart_measure()  # type: ignore[attr-defined]
                     device.settle(config.settle_s)
                 current_mv = target_mv
                 device.set_voltage_mv(current_mv)
-            samples = device.capture_samples(dt, 0.0)
+            # Discard samples immediately after a voltage change so regulator /
+            # auto-range transients do not appear as zero-current spikes.
+            discard_s = ramp_settle if stepped else 0.0
+            samples = device.capture_samples(dt, discard_s)
             trace.append((time.monotonic() - started, float(current_mv),
                           sample_average(samples), sample_peak(samples)))
             done_mv = abs(current_mv - start_mv)

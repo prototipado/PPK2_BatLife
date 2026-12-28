@@ -1020,24 +1020,28 @@ class BattLabApp(ctk.CTk):
         self._row(body, STR["ramp_active_period"],
                   ctk.CTkEntry(body, textvariable=self.ramp_active_period_var, **self.entry_kw), 14,
                   tooltip="Período del evento activo esperado. Junto con Paso máx. calcula la velocidad máxima recomendada; no controla la duración de captura.")
+        self.ramp_settle_var = ctk.StringVar(value="0.3")
+        self._row(body, STR["ramp_settle_s"],
+                  ctk.CTkEntry(body, textvariable=self.ramp_settle_var, **self.entry_kw), 15,
+                  tooltip="Descarta los primeros segundos de muestras tras cada cambio de voltaje en la rampa para evitar las caídas a 0 mA por transitorio del regulador/autorango. Pon 0 para desactivar.")
         self.ramp_restart_var = ctk.BooleanVar(value=False)
         ramp_restart_check = ctk.CTkCheckBox(
             body, text=STR["ramp_restart"], variable=self.ramp_restart_var,
             checkbox_width=18, checkbox_height=18, font=self._f_label, **self.check_kw)
-        ramp_restart_check.grid(row=15, column=0, columnspan=2, sticky="w", pady=1)
+        ramp_restart_check.grid(row=16, column=0, columnspan=2, sticky="w", pady=1)
         ToolTip(ramp_restart_check,
                 "Detiene y vuelve a iniciar la medición en cada cambio de voltaje. Puede ayudar con dispositivos que no toleran cambios mientras miden, pero hace la rampa más lenta.", c)
 
         ctk.CTkLabel(body, text=STR["sweep_voltage_warning"], text_color=c["warn"],
                      wraplength=320, justify="left", anchor="w",
-                     font=self._f_small).grid(row=16, column=0, columnspan=2, sticky="w", pady=(4, 0))
+                     font=self._f_small).grid(row=17, column=0, columnspan=2, sticky="w", pady=(4, 0))
         self.sweep_fast_note = ctk.CTkLabel(body, text="", text_color=c["warn"],
                                             wraplength=320, justify="left", anchor="w",
                                             font=self._f_small)
-        self.sweep_fast_note.grid(row=17, column=0, columnspan=2, sticky="w")
+        self.sweep_fast_note.grid(row=18, column=0, columnspan=2, sticky="w")
 
         btns = ctk.CTkFrame(body, fg_color="transparent")
-        btns.grid(row=18, column=0, columnspan=2, sticky="ew", pady=(4, 1))
+        btns.grid(row=19, column=0, columnspan=2, sticky="ew", pady=(4, 1))
         btns.grid_columnconfigure((0, 1), weight=1)
         self.sweep_start_btn = ctk.CTkButton(btns, text=STR["sweep_start"], height=26,
                                              command=self._start_sweep, **self.btn_primary)
@@ -1048,14 +1052,14 @@ class BattLabApp(ctk.CTk):
         self.sweep_cancel_btn.configure(state="disabled")
 
         self.sweep_progress = ctk.CTkProgressBar(body, **self.progress_kw)
-        self.sweep_progress.grid(row=19, column=0, columnspan=2, sticky="ew", pady=(4, 1))
+        self.sweep_progress.grid(row=20, column=0, columnspan=2, sticky="ew", pady=(4, 1))
         self.sweep_progress.set(0)
         self.sweep_progress_label = ctk.CTkLabel(body, text="", text_color=c["muted"],
                                                  anchor="w", justify="left", font=self._f_small)
-        self.sweep_progress_label.grid(row=20, column=0, columnspan=2, sticky="w")
+        self.sweep_progress_label.grid(row=21, column=0, columnspan=2, sticky="w")
 
         btns2 = ctk.CTkFrame(body, fg_color="transparent")
-        btns2.grid(row=21, column=0, columnspan=2, sticky="ew", pady=(3, 1))
+        btns2.grid(row=22, column=0, columnspan=2, sticky="ew", pady=(3, 1))
         btns2.grid_columnconfigure((0, 1), weight=1)
         ctk.CTkButton(btns2, text=STR["sweep_results"], height=26,
                       command=self._show_sweep_result, **self.btn_outline).grid(
@@ -1066,30 +1070,30 @@ class BattLabApp(ctk.CTk):
 
         self.brownout_step_var = ctk.StringVar(value="50")
         self._row(body, STR["brownout_step_mv"],
-                  ctk.CTkEntry(body, textvariable=self.brownout_step_var, **self.entry_kw), 22,
+                  ctk.CTkEntry(body, textvariable=self.brownout_step_var, **self.entry_kw), 23,
                   tooltip="Tamaño de cada reducción de voltaje durante la búsqueda de brownout.")
         self.brownout_pause_var = ctk.StringVar(value="3")
         self._row(body, STR["brownout_pause_s"],
-                  ctk.CTkEntry(body, textvariable=self.brownout_pause_var, **self.entry_kw), 23,
+                  ctk.CTkEntry(body, textvariable=self.brownout_pause_var, **self.entry_kw), 24,
                   tooltip="Tiempo de espera en cada nivel antes de comprobar si el dispositivo sigue funcionando.")
         self.brownout_drop_var = ctk.StringVar(value="0.5")
         self._row(body, STR["brownout_drop"],
-                  ctk.CTkEntry(body, textvariable=self.brownout_drop_var, **self.entry_kw), 24,
+                  ctk.CTkEntry(body, textvariable=self.brownout_drop_var, **self.entry_kw), 25,
                   tooltip="Caída relativa de corriente que se considera indicio de brownout. 0,5 representa una caída del 50 % respecto al nivel estable.")
 
         self.sweep_brownout_apply_btn = ctk.CTkButton(
             body, text=STR["sweep_brownout_apply"], height=26,
             command=self._apply_brownout_to_cutoff, **self.btn_outline)
-        self.sweep_brownout_apply_btn.grid(row=25, column=0, columnspan=2, sticky="ew", pady=(2, 0))
+        self.sweep_brownout_apply_btn.grid(row=26, column=0, columnspan=2, sticky="ew", pady=(2, 0))
         self.sweep_brownout_apply_btn.configure(state="disabled")
         ctk.CTkButton(body, text=STR["sweep_emergency"], height=26,
                       command=self._emergency_stop_sweep, **self.btn_red).grid(
-            row=26, column=0, columnspan=2, sticky="ew", pady=(2, 0))
+            row=27, column=0, columnspan=2, sticky="ew", pady=(2, 0))
 
         self.sweep_summary_label = ctk.CTkLabel(body, text=STR["sweep_no_result"],
                                                 text_color=c["muted"], anchor="w",
                                                 justify="left", font=self._f_small, wraplength=320)
-        self.sweep_summary_label.grid(row=27, column=0, columnspan=2, sticky="w", pady=(3, 0))
+        self.sweep_summary_label.grid(row=28, column=0, columnspan=2, sticky="w", pady=(3, 0))
         self._update_sweep_estimate()
 
     # ---------------- Discharge sweep -----------------
@@ -1140,6 +1144,7 @@ class BattLabApp(ctk.CTk):
             ramp_speed_mv_s=abs(self._float(self.ramp_speed_var.get(), 5.0)),
             ramp_max_step_mv=max(1.0, self._float(self.ramp_max_step_var.get(), 25.0)),
             ramp_active_period_s=max(0.05, self._float(self.ramp_active_period_var.get(), 1.0)),
+            ramp_settle_s=max(0.0, self._float(self.ramp_settle_var.get(), 0.3)),
             ramp_restart_each_step=bool(self.ramp_restart_var.get()),
             brownout_step_mv=max(1, int(self._float(self.brownout_step_var.get(), 50))),
             brownout_pause_s=max(0.1, self._float(self.brownout_pause_var.get(), 3.0)),
