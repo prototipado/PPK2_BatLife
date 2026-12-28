@@ -1,7 +1,9 @@
 Time,Event,Value
-2026-12-28 13:06:49,Protection Status,"Activos: CHG FET, DIS FET (Prot=0x0000 Alrt=0x4355 Cfg=0x00C6)"
-2026-12-28 13:06:49,R_LOAD,ON
-2026-12-28 13:06:50,Carga habilitada,OFF
-2026-12-28 13:09:07,Alerts,+SOC Change | SOC Change (Status=0x0082)
-2026-12-28 13:54:32,Protection Status,-DIS FET | CHG FET (Prot=0x0000 Alrt=0x4355 Cfg=0x0042)
-2026-12-28 13:54:34,Protection Status,"+UVP | UVP, CHG FET (Prot=0x0008 Alrt=0x4355 Cfg=0x0042)"
+2026-12-28 15:14:06,Protection Status,"Activos: CHG FET, DIS FET (Prot=0x0000 Alrt=0x4355 Cfg=0x00C6)"
+2026-12-28 15:14:13,R_LOAD,ON
+2026-12-28 15:14:13,Carga habilitada,OFF
+2026-12-28 15:15:46,Alerts,+SOC Change | SOC Change (Status=0x0082)
+2026-12-28 15:18:22,Protection Status,"Activos: CHG FET, DIS FET (Prot=0x0000 Alrt=0x4355 Cfg=0x00C2)"
+2026-12-28 15:18:28,R_LOAD,ON
+2026-12-28 15:18:29,Carga habilitada,OFF
+2026-12-28 15:43:58,Protection Status,"+UVP -DIS FET | UVP, CHG FET (Prot=0x0008 Alrt=0x4355 Cfg=0x0042)"
