@@ -10,16 +10,16 @@
     "number": 2,
     "caption": "Conexión entre PC, PPK2 y dispositivo bajo prueba",
     "section": "Diagramas",
-    "clean": "img/fig_02_conexion_pc_ppk2_dut_limpia.png",
-    "annotated": "img/fig_02_conexion_pc_ppk2_dut_anotada.png",
+    "clean": "img/fig_02_conexion_pc_ppk2_dut_limpia.jpeg",
+    "annotated": "img/fig_02_conexion_pc_ppk2_dut_anotada.jpeg",
     "svg": "img/fig_02_conexion_pc_ppk2_dut.svg"
   },
   {
     "number": 3,
     "caption": "PPK2: completar con fotografía del equipo real",
     "section": "Diagramas",
-    "clean": "img/fig_03_ppk2_conectores_placeholder_limpia.png",
-    "annotated": "img/fig_03_ppk2_conectores_placeholder_anotada.png",
+    "clean": "img/fig_03_ppk2_conectores_placeholder_limpia.jpg",
+    "annotated": "img/fig_03_ppk2_conectores_placeholder_anotada.jpg",
     "svg": null
   },
   {
@@ -41,8 +41,8 @@
     "number": 6,
     "caption": "Aislamiento de conexiones de depuración",
     "section": "Diagramas",
-    "clean": "img/fig_06_aislacion_debugger_uart_limpia.png",
-    "annotated": "img/fig_06_aislacion_debugger_uart_anotada.png",
+    "clean": "img/fig_06_aislacion_debugger_uart_limpia.jpeg",
+    "annotated": "img/fig_06_aislacion_debugger_uart_anotada.jpeg",
     "svg": "img/fig_06_aislacion_debugger_uart.svg"
   },
   {
@@ -210,8 +210,8 @@
     "number": 29,
     "caption": "Comprobación funcional con una resistencia",
     "section": "Diagramas",
-    "clean": "img/fig_29_validacion_resistencia_limpia.png",
-    "annotated": "img/fig_29_validacion_resistencia_anotada.png",
+    "clean": "img/fig_29_validacion_resistencia_limpia.jpeg",
+    "annotated": "img/fig_29_validacion_resistencia_anotada.jpeg",
     "svg": "img/fig_29_validacion_resistencia.svg"
   },
   {
