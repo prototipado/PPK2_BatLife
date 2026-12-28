@@ -1,4 +1,4 @@
-﻿# -*- mode: python ; coding: utf-8 -*-
+# -*- mode: python ; coding: utf-8 -*-
 import os
 import sys
 from PyInstaller.utils.hooks import collect_all
@@ -40,14 +40,17 @@ for _dirname, _target in [('tcl8.6', '_tcl_data'), ('tk8.6', '_tk_data')]:
             for _name in _files:
                 _tk_datas.append((os.path.join(_root, _name), _destination))
 
-# Optional icon (place a .ico named BattLab-PPK2.ico next to this spec)
-_icon = 'BattLab-PPK2.ico' if os.path.exists('BattLab-PPK2.ico') else None
+_icon = next(
+    (name for name in ('battlab_battery_analytics.ico', 'BattLab-PPK2.ico') if os.path.exists(name)),
+    None,
+)
+_extra_datas = [(_icon, '.')] if _icon else []
 
 a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=ctk_binaries + mpl_binaries,
-    datas=ctk_datas + mpl_datas + _tk_datas,
+    datas=ctk_datas + mpl_datas + _tk_datas + _extra_datas,
     hiddenimports=hiddenimports,
     hookspath=['pyinstaller_hooks'],
     hooksconfig={},

@@ -268,7 +268,7 @@ class HardwareGuiRunner(DemoRunner):
             "stepped", "Escalonado", "10_barrido_escalonado_10kohm",
             points=4, active=0.3, sleep=0.3)
         yield from self._run_sweep_mode(
-            "fast", "Rapido", "11_barrido_rapido_10kohm",
+            "fast", "Rápido", "11_barrido_rapido_10kohm",
             points=4, active=0.2, sleep=0.2)
         yield from self._run_sweep_mode(
             "ramp", "Rampa comprimida", "12_barrido_rampa_10kohm",

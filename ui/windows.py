@@ -1,31 +1,56 @@
 """Non-modal top-level windows: profile comparison and About dialog."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
 from core.formatting import DASH, FIELD_FORMATS, fmt_num, parse_num
-from core.sweep import SweepResult, export_sweep_csv, save_sweep
+from core.sweep import SweepResult, export_ramp_trace_csv, export_sweep_csv, save_sweep
 
 from .plots import MplPlot
 from .theme import STR
 
 
 def _center_over(win, master, width: int, height: int, min_top: int = 0):
+    x, y = 80, 80
     try:
         master.update_idletasks()
+        try:
+            scale = float(ctk.ScalingTracker.get_widget_scaling(win))
+        except Exception:
+            scale = 1.0
+        w = int(round(width * scale))
+        h = int(round(height * scale))
         mx, my = master.winfo_rootx(), master.winfo_rooty()
         mw, mh = master.winfo_width(), master.winfo_height()
         sw, sh = master.winfo_screenwidth(), master.winfo_screenheight()
-        x = mx + max(0, (mw - width) // 2)
-        y = my + max(0, (mh - height) // 2)
-        x = max(0, min(x, max(0, sw - width)))
-        y = max(min_top, min(y, max(min_top, sh - height - 60)))
+        x = mx + max(0, (mw - w) // 2)
+        y = my + max(0, (mh - h) // 2)
+        x = max(0, min(x, max(0, sw - w)))
+        y = max(min_top, min(y, max(min_top, sh - h - 60)))
     except Exception:
-        x, y = 80, 80
+        pass
     win.geometry(f"{int(width)}x{int(height)}+{int(x)}+{int(y)}")
+
+    def _clamp_after_map():
+        # Window decorations and customtkinter's delayed scaling can make the
+        # real client bottom larger than the estimate above.
+        try:
+            max_bottom = win.winfo_screenheight() - 60
+            bottom = win.winfo_rooty() + win.winfo_height()
+            if bottom > max_bottom:
+                new_y = max(min_top, y - (bottom - max_bottom))
+                win.geometry(f"{int(width)}x{int(height)}+{int(x)}+{int(new_y)}")
+        except Exception:
+            pass
+
+    try:
+        win.after(0, _clamp_after_map)
+    except Exception:
+        pass
 
 
 def _primary_btn(colors: dict) -> dict:
@@ -286,26 +311,32 @@ class HelpWindow(ctk.CTkToplevel):
             pass
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(1, weight=1)
+        self.grid_rowconfigure(2, weight=1)
 
         ctk.CTkLabel(self, text=STR["help_title"],
                      font=ctk.CTkFont(size=19, weight="bold"),
                      text_color=colors["accent"]).grid(
-            row=0, column=0, sticky="w", padx=18, pady=(12, 4))
+            row=0, column=0, sticky="w", padx=18, pady=(12, 0))
+        ctk.CTkLabel(self, text=STR["help_subtitle"],
+                     font=ctk.CTkFont(size=12),
+                     text_color=colors["muted"]).grid(
+            row=1, column=0, sticky="w", padx=18, pady=(0, 6))
         self.tabs = ctk.CTkTabview(self, fg_color=colors["panel"])
-        self.tabs.grid(row=1, column=0, sticky="nsew", padx=12, pady=6)
-        tab_sec = STR["help_tab_sections"]
-        tab_swp = STR["help_tab_sweep"]
-        tab_frm = STR["help_tab_formulas"]
-        for name in (tab_sec, tab_swp, tab_frm):
+        self.tabs.grid(row=2, column=0, sticky="nsew", padx=12, pady=4)
+        tab_specs = (
+            (STR["help_tab_guide"], "help_guide_blocks"),
+            (STR["help_tab_sweep"], "help_sweep_blocks"),
+            (STR["help_tab_formulas"], "help_formulas_blocks"),
+            (STR["help_tab_trouble"], "help_trouble_blocks"),
+            (STR["help_tab_glossary"], "help_glossary_blocks"),
+        )
+        for name, key in tab_specs:
             self.tabs.add(name)
-        self._build_sections_tab(self.tabs.tab(tab_sec))
-        self._build_sweep_tab(self.tabs.tab(tab_swp))
-        self._build_formulas_tab(self.tabs.tab(tab_frm))
+            self._build_blocks_tab(self.tabs.tab(name), STR[key])
 
         ctk.CTkButton(self, text=STR["close"], width=100, height=28,
                       command=self.close, **_primary_btn(colors)).grid(
-            row=2, column=0, sticky="e", padx=16, pady=(2, 12))
+            row=3, column=0, sticky="e", padx=16, pady=(4, 12))
         _center_over(self, master, 1160, 790)
         try:
             self.lift()
@@ -322,27 +353,17 @@ class HelpWindow(ctk.CTkToplevel):
 
     def _block(self, parent, title: str, body: str):
         frame = ctk.CTkFrame(parent, fg_color=self.colors["panel_alt"], corner_radius=7)
-        frame.pack(fill="x", padx=4, pady=4)
+        frame.pack(fill="x", padx=6, pady=5)
         ctk.CTkLabel(frame, text=title, text_color=self.colors["accent"],
-                     font=ctk.CTkFont(size=13, weight="bold"), anchor="w").pack(
-            fill="x", padx=10, pady=(8, 2))
+                     font=ctk.CTkFont(size=14, weight="bold"), anchor="w").pack(
+            fill="x", padx=12, pady=(9, 3))
         ctk.CTkLabel(frame, text=body, text_color=self.colors["text"],
-                     font=ctk.CTkFont(size=11), justify="left", anchor="w",
-                     wraplength=1000).pack(fill="x", padx=10, pady=(0, 9))
+                     font=ctk.CTkFont(size=12), justify="left", anchor="w",
+                     wraplength=1040).pack(fill="x", padx=12, pady=(0, 10))
 
-    def _build_sections_tab(self, parent):
+    def _build_blocks_tab(self, parent, blocks):
         page = self._scroll_page(parent)
-        for title, body in STR["help_sections_blocks"]:
-            self._block(page, title, body)
-
-    def _build_sweep_tab(self, parent):
-        page = self._scroll_page(parent)
-        for title, body in STR["help_sweep_blocks"]:
-            self._block(page, title, body)
-
-    def _build_formulas_tab(self, parent):
-        page = self._scroll_page(parent)
-        for title, body in STR["help_formulas_blocks"]:
+        for title, body in blocks:
             self._block(page, title, body)
 
     def close(self):
@@ -494,10 +515,16 @@ class SweepResultWindow(ctk.CTkToplevel):
                       **_primary_btn(colors)).grid(row=0, column=0, padx=3)
         ctk.CTkButton(actions, text=STR["save_csv"], height=26, command=self._save_csv,
                       **_primary_btn(colors)).grid(row=0, column=1, padx=3)
+        col = 2
+        if result.trace:
+            ctk.CTkButton(actions, text=STR["save_curve_csv"], height=26,
+                          command=self._save_curve_csv,
+                          **_primary_btn(colors)).grid(row=0, column=col, padx=3)
+            col += 1
         ctk.CTkButton(actions, text=STR["optimize"], height=26, command=self._send,
-                      **_primary_btn(colors)).grid(row=0, column=2, padx=3)
+                      **_primary_btn(colors)).grid(row=0, column=col, padx=3)
         ctk.CTkButton(actions, text=STR["cancel"], height=26, command=self.close,
-                      **_primary_btn(colors)).grid(row=0, column=3, padx=3)
+                      **_primary_btn(colors)).grid(row=0, column=col + 1, padx=3)
 
         self._draw_plots()
         _center_over(self, master, 1180, 760)
@@ -512,6 +539,13 @@ class SweepResultWindow(ctk.CTkToplevel):
         xs = [p.voltage_mv / 1000.0 for p in points]
         ys = [p.i_avg_ma for p in points]
         self.iv_plot.clear()
+        if result.trace:
+            step = max(1, len(result.trace) // 4000)
+            sampled = result.trace[::step]
+            tx = [r[1] / 1000.0 for r in sampled]
+            ty = [r[2] for r in sampled]
+            self.iv_plot.plot_line(tx, ty, color=self.colors["muted"], linewidth=0.9,
+                                   label=STR["sweep_curve_label"])
         if xs:
             self.iv_plot.plot_line(xs, ys, color=self.colors["accent"], linewidth=1.4,
                                    label="I promedio ponderada")
@@ -574,8 +608,29 @@ class SweepResultWindow(ctk.CTkToplevel):
             return
         try:
             export_sweep_csv(path, self.result)
+            if self.result.trace:
+                p = Path(path)
+                curve_path = p.with_name(f"{p.stem}_curva{p.suffix}")
+                export_ramp_trace_csv(curve_path, self.result)
+                messagebox.showinfo(
+                    STR["save_csv"],
+                    f"Resumen guardado en:\n{p}\n\nCurva completa ({len(self.result.trace)} puntos) guardada en:\n{curve_path}",
+                )
         except Exception as e:
             messagebox.showerror(STR["save_csv"], str(e))
+
+    def _save_curve_csv(self):
+        if not self.result.trace:
+            return
+        path = filedialog.asksaveasfilename(
+            defaultextension=".csv", filetypes=[("CSV", "*.csv")],
+            initialfile="barrido_descarga_curva.csv")
+        if not path:
+            return
+        try:
+            export_ramp_trace_csv(path, self.result)
+        except Exception as e:
+            messagebox.showerror(STR["save_curve_csv"], str(e))
 
     def _send(self):
         if self.on_send is not None:

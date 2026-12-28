@@ -25,7 +25,9 @@ from core.sweep import (  # noqa: E402
     run_brownout,
     run_sweep,
     save_sweep,
+    export_ramp_trace_csv,
     export_sweep_csv,
+    sweep_result_from_dict,
     load_sweep,
     sample_average,
     segment_cycles,
@@ -290,3 +292,28 @@ def test_sweep_persistence(tmp_path):
     assert loaded["format"] == "battlab-ppk2-sweep"
     assert len(loaded["points"]) == len(result.points)
     assert cpath.read_text(encoding="utf-8").startswith("soc_percent,voltage_mv")
+
+
+def test_ramp_preserves_and_exports_full_trace(tmp_path):
+    # Incluye puntos hasta 2500 mV (por debajo de cutoff 3.2 V) que deben
+    # conservarse completos en result.trace y en export_ramp_trace_csv().
+    trace = [
+        (0.0, 4200.0, 42.0, 43.0),
+        (1.0, 3500.0, 35.0, 36.0),
+        (2.0, 2900.0, 29.0, 30.0),
+        (3.0, 2500.0, 25.0, 26.0),
+    ]
+    cfg = make_config(mode="ramp", num_points=4, ramp_start_v=4.2, ramp_end_v=2.5)
+    result = analyze_ramp(trace, cfg, PROFILE, i_ref_ma=5.0)
+    assert len(result.trace) == 4
+    assert result.trace[-1] == [3.0, 2500.0, 25.0, 26.0]
+
+    jpath = save_sweep(tmp_path / "ramp.json", result)
+    rebuilt = sweep_result_from_dict(load_sweep(jpath))
+    assert rebuilt.trace == result.trace
+
+    tpath = export_ramp_trace_csv(tmp_path / "ramp_curva.csv", result)
+    lines = tpath.read_text(encoding="utf-8").strip().splitlines()
+    assert lines[0] == "time_s,voltage_mv,voltage_v,i_avg_ma,i_peak_ma"
+    assert len(lines) == 5
+    assert lines[-1].startswith("3.0000,2500.00,2.5000,25.000000,26.000000")

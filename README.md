@@ -295,6 +295,7 @@ Limitaciones observadas en hardware:
 
 ## Limitaciones generales
 
+- **El PPK2 no mide el voltaje de salida (`VOUT`)**: el hardware y `ppk2-api` únicamente devuelven muestras de corriente (µA) y los 8 pines digitales (`D0–D7`), sin telemetría de tensión. El voltaje mostrado en la aplicación es el *setpoint* enviado al regulador (`REGULATOR_SET`), no una lectura real. Bajo carga (por resistencia interna de los shunts de autorango, cables o caída del USB), la tensión real en el DUT puede ser menor que la configurada (p. ej. `3,55 V` configurando `3,7 V`). Si se requiere precisión en tensión bajo carga, mídela con un multímetro en el DUT o usa el modo **Ampere meter** con una fuente externa.
 - La integración usa la API verificada de `ppk2-api 0.9.2` (`PPK2_API`, `get_data/get_samples`, `set_source_voltage`, `toggle_DUT_power`, `start_measuring/stop_measuring`, `use_source_meter/ampere_meter`). Durante el ensayo se detectó y corrigió un fallo de robustez: la metadata de calibración podía contener bytes binarios y `ppk2-api` lanzaba `UnicodeDecodeError`, abortando la conexión.
 - El **trigger por umbral** se implementó por software sobre las muestras; no se usó el pin digital del PPK2 como disparo hardware externo.
 - La **calibración/offset** de µA en sleep depende del PPK2 y su firmware; no se aplicó la corrección manual de offset que el BattLab-One original hacía por resistor.

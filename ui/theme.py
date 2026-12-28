@@ -73,9 +73,12 @@ STR_ES = {
     "file": "Archivo",
     "help": "Ayuda",
     "help_title": "Ayuda de BattLab PPK2",
-    "help_tab_sections": "Secciones",
+    "help_subtitle": "Guía integrada de uso, parámetros, fórmulas y solución de problemas",
+    "help_tab_guide": "Guía rápida",
     "help_tab_sweep": "Barrido",
-    "help_tab_formulas": "Fórmulas",
+    "help_tab_formulas": "Fórmulas y Perfiles",
+    "help_tab_trouble": "Verificación y Problemas",
+    "help_tab_glossary": "Glosario",
     "theme_dark": "Oscuro",
     "theme_light": "Claro",
     "lang_es": "ESP",
@@ -213,17 +216,37 @@ STR_ES = {
     "compare_sweep_brownout": "Brownout (mV)",
     "save_json": "Guardar JSON",
     "save_csv": "Guardar CSV",
-    "help_sections_blocks": [
-        ("Barra superior y conexión",
-         "El indicador muestra si el PPK2 está conectado. Refrescar busca puertos; Conectar abre el puerto seleccionado. Source hace que el PPK2 alimente el DUT y mida su consumo; Ampere se usa para medir una fuente externa. El terminal TX/RX muestra comandos y datos seriales para diagnosticar la comunicación."),
-        ("Batería y perfil SOC/OCV",
-         "Selecciona el perfil CSV de la química que quieres representar. Capacidad nominal, número de celdas en serie/paralelo y voltaje de corte definen la capacidad disponible y el rango de trabajo. La curva SOC/OCV muestra el voltaje de circuito abierto del perfil; durante un barrido también puede mostrar el voltaje programado en el PPK2."),
-        ("Salida y capturas",
-         "Configura el voltaje y enciende la salida antes de medir. Captura activa registra el consumo en el estado activo del DUT; Captura sleep registra su estado de bajo consumo. Las gráficas muestran corriente contra tiempo y las estadísticas resumen promedio, mínimo y máximo. Aísla UART, USB o debugger si ofrecen un camino alternativo a tierra que evite el medidor."),
-        ("Optimizado y resultados",
-         "Optimizado permite cambiar corrientes y duraciones hipotéticas y recalcular una vida estimada. Los gráficos SOC/OCV y de consumo ayudan a comparar escenarios; el resultado es un cálculo basado en las mediciones y el perfil seleccionados, no una descarga física de una batería real."),
-        ("Ventana de resultado del barrido",
-         "I promedio, activa y sleep vs V compara las corrientes por nivel de voltaje. La vida acumulada vs SOC suma las horas estimadas al recorrer el perfil. La tabla contiene los valores usados en cada tramo; los puntos rojos señalan alertas del detector y no son muestras adicionales. Si la curva cubre poco SOC, habrá pocos puntos y la vida integrada representará solo ese intervalo."),
+    "save_curve_csv": "Guardar curva CSV",
+    "sweep_curve_label": "Curva completa rampa",
+    "help_guide_blocks": [
+        ("1. Flujo de trabajo recomendado",
+         "• Conecta el PPK2 al USB y al DUT, pulsa Refrescar y luego Conectar en la barra superior.\n"
+         "• En 1. Batería y salida: elige la química (perfil SOC/OCV), capacidad nominal, celdas en serie/paralelo, corte del DUT y voltaje de salida.\n"
+         "• Enciende la salida (o marca Encender salida al capturar).\n"
+         "• En 2. Captura activa: registra la fase activa (por duración fija o con disparo).\n"
+         "• En 3. Captura sleep: registra el estado de bajo consumo.\n"
+         "• En 4. Resultados y optimización: compara Capturado vs Optimizado, guarda perfiles o exporta CSV."),
+        ("2. Conexión eléctrica y aislamiento del depurador",
+         "• En modo Source: conecta VOUT del PPK2 al positivo de alimentación del DUT y GND del PPK2 al retorno (GND) del DUT con cables cortos y firmes.\n"
+         "• En modo Ampere: el PPK2 mide en serie la corriente de una fuente externa.\n"
+         "• Muy importante — Aísla UART, SWD, USB o programadores: si el DUT comparte otra conexión a la PC, parte de la corriente puede retornar por esa tierra paralela sin pasar por el PPK2, dando lecturas artificialmente bajas."),
+        ("3. Barra superior, temas e idioma",
+         "• El indicador de estado muestra si el PPK2 está conectado y en qué puerto COM.\n"
+         "• Source / Ampere selecciona si el PPK2 alimenta al DUT o mide una fuente externa.\n"
+         "• Los selectores ESP | EN y Oscuro | Claro cambian el idioma y la apariencia de toda la interfaz y se guardan automáticamente."),
+        ("4. Captura activa y disparo (Umbral o Pines D0–D7)",
+         "• Duración (s) fija el tiempo de captura en modo normal.\n"
+         "• Usar disparo permite esperar un evento antes de registrar:\n"
+         "  - Umbral (mA): disparo por software cuando la corriente supera el umbral configurado; finaliza cuando cae por debajo (80 % del umbral) o por timeout.\n"
+         "  - Pin D0–D7: disparo por el bus digital de 8 entradas del PPK2. Inicia en flanco ascendente (bit = 1) y finaliza cuando el pin vuelve a 0 (o por timeout)."),
+        ("5. Captura sleep, selección en gráfico y Optimizado",
+         "• Pon el firmware del DUT en su estado real de bajo consumo antes de capturar sleep; deja tiempo suficiente para promediar despertares periódicos.\n"
+         "• Arrastra sobre cualquier intervalo en las gráficas Activo o Sleep para seleccionar una región y aplicarla a Optimizado.\n"
+         "• Optimizado permite probar escenarios hipotéticos de corriente y duración; es una estimación matemática, no una descarga física."),
+        ("6. Perfiles, comparación y exportación CSV",
+         "• Guardar perfil / Abrir perfil almacena configuración, resultados y curvas decimadas en JSON.\n"
+         "• Comparar perfiles abre dos archivos JSON para contrastar autonomía y parámetros.\n"
+         "• Exportar CSV activo / sleep guarda las muestras completas con su eje de tiempo para análisis externo."),
     ],
     "help_sweep_blocks": [
         ("Escalonado",
@@ -231,27 +254,81 @@ STR_ES = {
         ("Rápido",
          "Usa capturas sleep más cortas para reducir el tiempo. La corriente promedio se pondera con el período de reposo real configurado; el cálculo no espera todo ese reposo. Puede perder eventos poco frecuentes."),
         ("Rampa comprimida",
-         "Cambia el voltaje continuamente entre inicio y fin. La velocidad controla cuánto tarda el recorrido; no se detiene para estabilizar cada nivel. Agrupa las muestras observadas por SOC y calcula I promedio a partir de la corriente medida durante la rampa. Usa una velocidad baja si quieres más observaciones en cada zona."),
+         "Cambia el voltaje continuamente entre V inicio y V fin. La velocidad (mV/s) controla cuánto tarda el recorrido; no se detiene para estabilizar cada nivel. Agrupa las muestras por SOC y calcula I promedio durante la rampa. Usa una velocidad baja si quieres más observaciones por zona."),
         ("Puntos, distribución y tiempos de captura",
-         "Puntos define la resolución SOC de la curva; más puntos dan más detalle y aumentan el tiempo de Escalonado/Rápido. Uniforme reparte los puntos en SOC; Cerca del corte concentra resolución cerca del voltaje de corte. Duración activa y Captura sleep son los tiempos efectivamente medidos. Reposo real es el tiempo que representa el DUT para la ponderación de Escalonado/Rápido."),
+         "• Puntos define la resolución SOC de la curva.\n"
+         "• Uniforme reparte los puntos en SOC; Cerca del corte concentra resolución cerca del voltaje de corte.\n"
+         "• Captura activa (s) y Captura sleep (s) son los tiempos efectivamente medidos; Período real sleep (s) pondera el cálculo en Escalonado/Rápido."),
         ("Estabilización y caída por ESR",
-         "Espera fija pausa después de cambiar el voltaje. La estabilización automática mide variaciones y espera hasta cumplir la tolerancia o el máximo configurado. Criterio de caída por ESR elige corriente pico, promedio o ninguna para estimar la caída interna del perfil."),
+         "• Espera fija pausa tras cambiar voltaje; Estabilización automática vigila variaciones hasta cumplir tolerancia o tope máximo.\n"
+         "• Criterio ESR (pico, promedio o ninguna) estima la caída de tensión interna del pack."),
         ("Opciones de rampa",
-         "V inicio y V fin delimitan el recorrido. Velocidad se expresa en mV/s: 1 mV/s cambia 1 mV por segundo. Paso máx. no es el incremento real de tensión; es una referencia para la velocidad recomendada y el tamaño de lectura. Período evento activo se usa junto con ese paso para emitir el aviso de velocidad. Micro-pasos con stop/restart reinicia la medición al cambiar tensión y puede ayudar con ciertos dispositivos, pero aumenta la duración."),
-        ("Brownout y seguridad",
-         "Brownout reduce el voltaje por pasos para localizar una caída o reinicio del DUT. Paso determina cuánto baja cada vez; Pausa indica cuánto espera antes de comprobar; Caída relativa define la reducción de corriente que se toma como señal. Puede reiniciar el DUT o afectar escrituras: guarda el trabajo y úsalo solo si puedes tolerar el reinicio."),
+         "• V inicio y V fin delimitan el recorrido.\n"
+         "• Velocidad: 1 mV/s cambia 1 mV por segundo.\n"
+         "• Paso máx. (mV) y Período evento activo (s) sirven de referencia para el aviso de velocidad y tamaño de lectura.\n"
+         "• Micro-pasos con stop/restart reinicia la medición en cada cambio de tensión; ayuda con algunos DUTs pero aumenta la duración."),
+        ("Brownout y parada de emergencia",
+         "• Buscar brownout reduce el voltaje por pasos (Paso brownout y Pausa) hasta detectar una caída relativa de corriente o reinicio. Puede corromper memoria no volátil si el DUT escribe en ese momento.\n"
+         "• Parada de emergencia interrumpe el barrido de inmediato y restaura la salida."),
     ],
     "help_formulas_blocks": [
         ("Corriente promedio para dos estados",
-         "Escalonado y Rápido ponderan las mediciones por duración: I_prom = (I_activa × t_activa + I_sleep × t_sleep) / (t_activa + t_sleep). Las duraciones deben representar el uso real del DUT. Rampa usa el promedio temporal de las muestras observadas en cada tramo de SOC."),
+         "Escalonado y Rápido ponderan las mediciones por duración:\n"
+         "I_prom = (I_activa × t_activa + I_sleep × t_sleep) / (t_activa + t_sleep)\n"
+         "Rampa usa el promedio temporal de las muestras observadas en cada tramo de SOC."),
         ("Voltaje bajo carga y ESR",
-         "Para una celda, V_carga ≈ OCV(SOC) − I_ref × ESR. I_ref se convierte de mA a A; para un pack se aplican celdas en serie y paralelo: V_pack ≈ N_serie × [OCV − (I_ref/1000) × ESR/N_paralelo]. Si eliges criterio Ninguno, no se aplica esta corrección."),
+         "Para una celda: V_carga ≈ OCV(SOC) − I_ref × ESR (con I_ref en A).\n"
+         "Para un pack con celdas en serie y paralelo:\n"
+         "V_pack ≈ N_serie × [OCV − (I_ref / 1000) × ESR / N_paralelo]\n"
+         "Si eliges criterio Ninguna, no se aplica esta corrección."),
         ("Capacidad efectiva",
-         "El perfil determina el SOC aproximado al que la OCV cruza el corte. La implementación conserva la regla discreta del perfil: C_efectiva ≈ C_nominal × (1 − SOC_corte/100) × N_paralelo. Es una aproximación basada en los puntos del CSV; la capacidad real depende de la celda, temperatura y carga."),
+         "El perfil determina el SOC aproximado donde la OCV cruza el voltaje de corte:\n"
+         "C_efectiva ≈ C_nominal × (1 − SOC_corte / 100) × N_paralelo\n"
+         "La autonomía real depende también de temperatura, envejecimiento y perfil de carga."),
         ("Vida simple e integrada",
-         "Método simple: t_horas = C_efectiva(mAh) / I_prom(mA). El barrido integrado suma intervalos: ΔQ_i = C_nominal × N_paralelo × ΔSOC/100; Δt_i = ΔQ_i/I_media; T = ΣΔt_i. I_media del intervalo es el promedio de la corriente en sus dos extremos. Días = horas/24."),
+         "• Método simple: t_horas = C_efectiva (mAh) / I_prom (mA).\n"
+         "• Barrido integrado: ΔQ_i = C_nominal × N_paralelo × ΔSOC / 100; Δt_i = ΔQ_i / I_media; T = ΣΔt_i.\n"
+         "• Días = horas / 24."),
+        ("Estructura de perfiles SOC/OCV (CSV)",
+         "Los perfiles viven en la carpeta SOC_profiles junto al ejecutable. El formato base usa columnas:\n"
+         "SOC(%), Open Voltage(V), ESR(ohm)\n"
+         "Usa coma como separador, punto decimal y valores numéricos ordenados."),
         ("Qué representan las anomalías",
-         "Las alertas se infieren de la traza de corriente: cambios de duración, nivel sleep, picos o interrupciones compatibles con reinicios. Son indicios estadísticos para revisar, no una confirmación de que el DUT se haya reiniciado."),
+         "Las alertas del barrido se infieren de la traza de corriente (cambios de duración, nivel sleep, picos o caídas bruscas compatibles con reinicios). Son indicios estadísticos para revisar, no una confirmación de reinicio."),
+    ],
+    "help_trouble_blocks": [
+        ("Comprobación rápida con resistencia conocida",
+         "Conecta una resistencia de precisión entre VOUT y GND en modo Source a 3,0 V para verificar la lectura (I = V / R):\n"
+         "• 1 kΩ @ 3,0 V → 3,0 mA (rango medio)\n"
+         "• 10 kΩ @ 3,0 V → 300 µA (bajo consumo)\n"
+         "• 100 kΩ @ 3,0 V → 30 µA (corrientes pequeñas)\n"
+         "• 1 MΩ @ 3,0 V → 3 µA (corriente muy baja)\n"
+         "Es una prueba funcional orientativa (no sustituye calibración metrológica)."),
+        ("No aparece el PPK2 / Conecta y se desconecta",
+         "Prueba otro cable USB de datos y otro puerto. Cierra nRF Connect u otras aplicaciones que tengan abierto el puerto COM. Pulsa Refrescar y evita abrir el mismo dispositivo desde dos programas."),
+        ("El voltaje medido en el DUT es menor al configurado (ej. 3,55 V vs 3,7 V)",
+         "El PPK2 NO mide el voltaje de salida: solo reporta corriente (µA) y los 8 bits digitales (D0–D7). El valor en pantalla es el setpoint del regulador, no una lectura real. Bajo carga, la resistencia interna de los shunts de autorango, los cables y la caída del puerto USB provocan una caída de tensión en VOUT. Si necesitas tensión exacta bajo carga, mídela con un multímetro en el DUT o usa modo Ampere con fuente externa."),
+        ("La corriente parece demasiado baja",
+         "Confirma que el DUT se alimenta desde VOUT/GND y que no existe retorno de corriente por UART, debugger SWD, USB u otra fuente externa."),
+        ("La captura o disparo no detecta el evento",
+         "Aumenta Duración (s), revisa si seleccionaste Umbral (mA) o el pin digital correcto (D0–D7), y verifica que la salida esté encendida y el evento ocurra dentro del timeout."),
+        ("La estimación de vida no coincide / El barrido causa reinicios",
+         "Revisa capacidad, celdas en serie/paralelo, voltaje de corte, perfil SOC/OCV y tiempos de fase. Si el barrido reinicia el DUT, detén la prueba, restaura un voltaje estable y ajusta el rango de tensión o brownout."),
+        ("Seguridad y buenas prácticas",
+         "• Verifica polaridad y voltaje antes de pulsar Encender.\n"
+         "• Apaga la salida antes de cambiar cables o resistencias.\n"
+         "• No dejes pruebas de barrido o brownout sin supervisión."),
+    ],
+    "help_glossary_blocks": [
+        ("DUT", "Device Under Test — Dispositivo bajo prueba cuya corriente se mide."),
+        ("PPK2", "Nordic Semiconductor Power Profiler Kit II — Medidor de corriente y fuente programable (800–5000 mV, hasta 100 kSPS) con 8 entradas digitales."),
+        ("SOC", "State of Charge — Estado de carga de la batería expresado en porcentaje (0–100 %)."),
+        ("OCV", "Open Circuit Voltage — Voltaje en circuito abierto del perfil de batería."),
+        ("ESR", "Equivalent Series Resistance — Resistencia serie equivalente interna de la celda."),
+        ("Brownout", "Caída de tensión suficiente para provocar reinicio o funcionamiento inestable del DUT."),
+        ("Source / Ampere", "Source: el PPK2 alimenta al DUT y mide su corriente. Ampere: el PPK2 mide en serie con una fuente externa."),
+        ("D0–D7", "Bus de 8 pines digitales de entrada del PPK2 utilizables como disparo hardware por flanco ascendente."),
+        ("FakePPK2", "Simulador integrado (--mock) para pruebas y demostraciones sin hardware conectado."),
     ],
 }
 
@@ -328,9 +405,12 @@ STR_EN = {
     "file": "File",
     "help": "Help",
     "help_title": "BattLab PPK2 Help",
-    "help_tab_sections": "Sections",
+    "help_subtitle": "Built-in guide covering workflow, parameters, formulas, and troubleshooting",
+    "help_tab_guide": "Quick Guide",
     "help_tab_sweep": "Sweep",
-    "help_tab_formulas": "Formulas",
+    "help_tab_formulas": "Formulas & Profiles",
+    "help_tab_trouble": "Check & Troubleshooting",
+    "help_tab_glossary": "Glossary",
     "theme_dark": "Dark",
     "theme_light": "Light",
     "lang_es": "ESP",
@@ -464,17 +544,37 @@ STR_EN = {
     "compare_sweep_brownout": "Brownout (mV)",
     "save_json": "Save JSON",
     "save_csv": "Save CSV",
-    "help_sections_blocks": [
-        ("Top bar & connection",
-         "The indicator shows whether the PPK2 is connected. Refresh scans ports; Connect opens the selected port. Source makes the PPK2 power the DUT and measure its current; Ampere measures an external supply. The TX/RX terminal shows serial commands and data to diagnose communication."),
-        ("Battery & SOC/OCV profile",
-         "Select the CSV profile for the chemistry you want to model. Nominal capacity, series/parallel cell count, and cutoff voltage define usable capacity and operating range. The SOC/OCV curve shows the open-circuit voltage; during a sweep it can also show the voltage programmed on the PPK2."),
-        ("Output & captures",
-         "Configure the voltage and turn the output ON before measuring. Active capture records the DUT active state; Sleep capture records its low-power state. Charts plot current vs time and statistics summarize average, minimum, and maximum. Isolate UART, USB, or debuggers if they provide an alternate ground path bypassing the meter."),
-        ("Optimized & results",
-         "Optimized lets you adjust hypothetical currents and durations and recalculate estimated battery life. The SOC/OCV and consumption charts help compare scenarios; the result is a calculation based on measurements and the selected profile, not a physical battery discharge."),
-        ("Sweep result window",
-         "Avg, active and sleep I vs V compares currents across voltage levels. Cumulative life vs SOC sums estimated hours across the profile. The table lists values per segment; red dots mark detector alerts and are not extra samples. If the curve spans a narrow SOC range, fewer points are produced and integrated life covers only that interval."),
+    "save_curve_csv": "Save curve CSV",
+    "sweep_curve_label": "Full ramp curve",
+    "help_guide_blocks": [
+        ("1. Recommended workflow",
+         "• Connect the PPK2 to USB and the DUT, click Refresh, then Connect in the top bar.\n"
+         "• In 1. Battery & Output: select chemistry (SOC/OCV profile), nominal capacity, series/parallel cells, DUT cutoff, and output voltage.\n"
+         "• Turn output ON (or check Turn output ON on capture).\n"
+         "• In 2. Active Capture: record the active phase (fixed duration or triggered).\n"
+         "• In 3. Sleep Capture: record the low-power state.\n"
+         "• In 4. Results & Optimization: compare Captured vs Optimized, save profiles, or export CSV."),
+        ("2. Wiring & isolating the debugger",
+         "• Source mode: connect PPK2 VOUT to DUT positive supply and PPK2 GND to DUT return (GND) using short, solid leads.\n"
+         "• Ampere mode: the PPK2 measures current in series with an external power supply.\n"
+         "• Important — Isolate UART, SWD, USB, or programmers: if the DUT shares another ground path to the PC, part of the current bypasses the PPK2 and readings will be artificially low."),
+        ("3. Top bar, theme & language",
+         "• The status indicator shows whether the PPK2 is connected and on which COM port.\n"
+         "• Source / Ampere selects whether the PPK2 powers the DUT or measures an external supply.\n"
+         "• The ESP | EN and Dark | Light switches change language and appearance across the entire UI and are saved automatically."),
+        ("4. Active capture & triggers (Threshold or Pins D0–D7)",
+         "• Duration (s) sets the capture length in normal mode.\n"
+         "• Use trigger waits for an event before recording:\n"
+         "  - Threshold (mA): software trigger when current exceeds the threshold; stops when it drops below (80% of threshold) or on timeout.\n"
+         "  - Pin D0–D7: triggers on the PPK2 8-pin digital input bus. Starts on rising edge (bit = 1) and stops when the pin returns to 0 (or on timeout)."),
+        ("5. Sleep capture, chart selection & Optimized",
+         "• Put the DUT firmware in its real low-power sleep state before capturing sleep; allow enough time to average periodic wakeups.\n"
+         "• Drag across any interval on the Active or Sleep chart to select a region and apply it to Optimized.\n"
+         "• Optimized lets you test hypothetical currents and durations; it is a mathematical estimate, not a physical discharge."),
+        ("6. Profiles, comparison & CSV export",
+         "• Save profile / Open profile stores settings, results, and decimated curves in JSON.\n"
+         "• Compare profiles loads two JSON files side by side.\n"
+         "• Export active / sleep CSV saves full sample arrays with timestamps for external analysis."),
     ],
     "help_sweep_blocks": [
         ("Stepped",
@@ -482,27 +582,81 @@ STR_EN = {
         ("Fast",
          "Uses shorter sleep captures to reduce total time. Average current is weighted with the configured real sleep period; the sweep does not wait that full period. May miss infrequent events."),
         ("Compressed ramp",
-         "Sweeps voltage continuously between start and end. Speed controls traversal time; it does not stop to settle at each level. Samples are grouped by SOC and average current is computed from the ramp data. Use a lower speed for more observations per region."),
+         "Sweeps voltage continuously between Start V and End V. Speed (mV/s) controls traversal time; it does not stop to settle at each level. Samples are grouped by SOC and average current is computed from the ramp data. Use a lower speed for more observations per region."),
         ("Points, distribution & capture times",
-         "Points sets the SOC resolution; more points add detail and increase Stepped/Fast duration. Uniform spaces points evenly in SOC; Near cutoff concentrates resolution near the cutoff voltage. Active and Sleep capture times are actual measurement durations; Real sleep period is used for Stepped/Fast weighting."),
+         "• Points sets the SOC curve resolution.\n"
+         "• Uniform spaces points evenly in SOC; Near cutoff concentrates resolution near the cutoff voltage.\n"
+         "• Active capture (s) and Sleep capture (s) are actual measurement times; Real sleep period (s) weights Stepped/Fast calculations."),
         ("Settling & ESR drop",
-         "Fixed wait pauses after each voltage change. Auto settle monitors variations and waits until tolerance or max settle time is reached. ESR drop criterion selects peak, average, or no current to estimate internal voltage drop."),
+         "• Fixed wait pauses after each voltage change; Auto settle monitors variations until tolerance or max settle is reached.\n"
+         "• ESR criterion (peak, average, or none) estimates internal pack voltage drop."),
         ("Ramp options",
-         "Start V and End V define the sweep range. Speed is in mV/s: 1 mV/s changes 1 mV per second. Max step is not the actual voltage step; it is a reference for recommended speed and read chunk size. Active event period is used with max step for the speed warning. Micro-steps with stop/restart restarts measurement on voltage changes, which can help some devices at the cost of extra time."),
-        ("Brownout & safety",
-         "Brownout steps voltage down to locate a DUT reset or drop. Step sets the voltage decrement; Pause sets the wait before checking; Relative drop sets the current drop threshold. This may reset the DUT or affect writes—save your work and use only if resets are acceptable."),
+         "• Start V and End V define the sweep range.\n"
+         "• Speed: 1 mV/s changes 1 mV per second.\n"
+         "• Max step (mV) and Active event period (s) are references for the speed warning and read chunk size.\n"
+         "• Micro-steps with stop/restart restarts measurement on each voltage step; helps some DUTs at the cost of extra duration."),
+        ("Brownout & emergency stop",
+         "• Find brownout steps voltage down (Brownout step and Pause) until a relative current drop or reset is detected. May corrupt non-volatile memory if the DUT is writing.\n"
+         "• Emergency stop aborts the sweep immediately and restores output."),
     ],
     "help_formulas_blocks": [
         ("Two-state average current",
-         "Stepped and Fast weight measurements by duration: I_avg = (I_active × t_active + I_sleep × t_sleep) / (t_active + t_sleep). Durations should represent real DUT usage. Ramp uses the time average of samples observed in each SOC bin."),
+         "Stepped and Fast weight measurements by duration:\n"
+         "I_avg = (I_active × t_active + I_sleep × t_sleep) / (t_active + t_sleep)\n"
+         "Ramp uses the time average of samples observed in each SOC bin."),
         ("Loaded voltage & ESR",
-         "For a single cell, V_load ≈ OCV(SOC) − I_ref × ESR (with I_ref in A). For a pack with series and parallel cells: V_pack ≈ N_series × [OCV − (I_ref/1000) × ESR/N_parallel]. Selecting None disables this correction."),
+         "For a single cell: V_load ≈ OCV(SOC) − I_ref × ESR (with I_ref in A).\n"
+         "For a pack with series and parallel cells:\n"
+         "V_pack ≈ N_series × [OCV − (I_ref / 1000) × ESR / N_parallel]\n"
+         "Selecting None disables this correction."),
         ("Effective capacity",
-         "The profile determines the approximate SOC where OCV crosses cutoff. Using the profile's discrete rule: C_eff ≈ C_nominal × (1 − SOC_cutoff/100) × N_parallel. This is an approximation from the CSV points; real capacity depends on cell, temperature, and load."),
+         "The profile determines the approximate SOC where OCV crosses cutoff:\n"
+         "C_eff ≈ C_nominal × (1 − SOC_cutoff / 100) × N_parallel\n"
+         "Real-world battery life also depends on temperature, aging, and load profile."),
         ("Simple vs integrated life",
-         "Simple method: t_hours = C_eff(mAh) / I_avg(mA). Integrated sweep sums intervals: ΔQ_i = C_nominal × N_parallel × ΔSOC/100; Δt_i = ΔQ_i/I_mean; T = ΣΔt_i, where I_mean is the average of the two endpoint currents. Days = hours/24."),
+         "• Simple method: t_hours = C_eff (mAh) / I_avg (mA).\n"
+         "• Integrated sweep: ΔQ_i = C_nominal × N_parallel × ΔSOC / 100; Δt_i = ΔQ_i / I_mean; T = ΣΔt_i.\n"
+         "• Days = hours / 24."),
+        ("SOC/OCV profile format (CSV)",
+         "Profiles live in the SOC_profiles folder next to the executable. Base format uses columns:\n"
+         "SOC(%), Open Voltage(V), ESR(ohm)\n"
+         "Use comma separators, decimal points, and ordered numeric values."),
         ("What anomalies represent",
-         "Alerts are inferred from the current trace: duration shifts, sleep-level shifts, spikes, or drops consistent with resets. They are statistical indicators to inspect, not definitive proof of a DUT reset."),
+         "Sweep alerts are inferred from the current trace (duration shifts, sleep-level shifts, spikes, or sharp drops consistent with resets). They are statistical indicators to inspect, not definitive proof of a reset."),
+    ],
+    "help_trouble_blocks": [
+        ("Quick check with a known resistor",
+         "Connect a precision resistor between VOUT and GND in Source mode at 3.0 V to verify readings (I = V / R):\n"
+         "• 1 kΩ @ 3.0 V → 3.0 mA (mid range)\n"
+         "• 10 kΩ @ 3.0 V → 300 µA (low power)\n"
+         "• 100 kΩ @ 3.0 V → 30 µA (small currents)\n"
+         "• 1 MΩ @ 3.0 V → 3 µA (very low current)\n"
+         "This is a functional sanity check (not a metrological calibration)."),
+        ("PPK2 not listed / Connects and disconnects",
+         "Try another USB data cable and port. Close nRF Connect or other apps holding the COM port. Click Refresh and avoid opening the same device from two programs."),
+        ("Voltage at the DUT is lower than configured (e.g. 3.55 V vs 3.7 V)",
+         "The PPK2 does NOT measure its output voltage: it only reports current (µA) and the 8 digital bits (D0–D7). The displayed voltage is the regulator setpoint, not a real reading. Under load, internal auto-range shunt resistance, lead resistance, and USB voltage drop reduce VOUT. If you need exact voltage under load, measure it at the DUT with a multimeter or use Ampere mode with an external supply."),
+        ("Current reads too low",
+         "Confirm the DUT is powered from VOUT/GND and no parallel ground return exists via UART, SWD debugger, USB, or another supply."),
+        ("Capture or trigger misses the event",
+         "Increase Duration (s), check whether Threshold (mA) or the right digital pin (D0–D7) is selected, and verify output is ON and the event occurs within the timeout."),
+        ("Life estimate mismatch / Sweep causes resets",
+         "Check capacity, series/parallel cells, cutoff voltage, SOC/OCV profile, and phase durations. If the sweep resets the DUT, stop it, restore a stable voltage, and adjust the voltage range or brownout settings."),
+        ("Safety & best practices",
+         "• Verify polarity and voltage before clicking Turn ON.\n"
+         "• Turn output OFF before changing leads or resistors.\n"
+         "• Do not leave sweep or brownout tests unattended."),
+    ],
+    "help_glossary_blocks": [
+        ("DUT", "Device Under Test — The target device whose current is being measured."),
+        ("PPK2", "Nordic Semiconductor Power Profiler Kit II — Programmable source/ammeter (800–5000 mV, up to 100 kSPS) with 8 digital inputs."),
+        ("SOC", "State of Charge — Remaining battery charge expressed as a percentage (0–100%)."),
+        ("OCV", "Open Circuit Voltage — Unloaded battery voltage from the SOC profile."),
+        ("ESR", "Equivalent Series Resistance — Internal equivalent series resistance of the cell."),
+        ("Brownout", "Voltage drop sufficient to trigger a DUT reset or unstable operation."),
+        ("Source / Ampere", "Source: PPK2 powers the DUT and measures current. Ampere: PPK2 measures in series with an external supply."),
+        ("D0–D7", "8-pin digital input bus on the PPK2 usable as a rising-edge hardware trigger."),
+        ("FakePPK2", "Built-in simulator (--mock) for testing and demos without physical hardware."),
     ],
 }
 

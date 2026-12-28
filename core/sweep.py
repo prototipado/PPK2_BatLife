@@ -383,6 +383,7 @@ class SweepResult:
     profile_name: str = ""
     profile_file: str = ""
     anomalies: List[Anomaly] = field(default_factory=list)
+    trace: List[List[float]] = field(default_factory=list)  # [time_s, voltage_mv, i_avg_ma, i_peak_ma]
 
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)
@@ -416,6 +417,14 @@ def sweep_result_from_dict(data: Dict[str, Any]) -> SweepResult:
     anomalies = [Anomaly(**{k: a[k] for k in ("kind", "cycle_index", "voltage_mv", "detail")
                             if k in a})
                  for a in (data.get("anomalies") or [])]
+    trace_rows = []
+    for row in (data.get("trace") or []):
+        if len(row) >= 3:
+            t = float(row[0])
+            v = float(row[1])
+            ia = float(row[2])
+            ip = float(row[3]) if len(row) >= 4 else ia
+            trace_rows.append([t, v, ia, ip])
     return SweepResult(
         mode=str(data.get("mode", config.mode)),
         points=points,
@@ -432,6 +441,7 @@ def sweep_result_from_dict(data: Dict[str, Any]) -> SweepResult:
         profile_name=str(data.get("profile_name", "")),
         profile_file=str(data.get("profile_file", "")),
         anomalies=anomalies,
+        trace=trace_rows,
     )
 
 
@@ -1025,10 +1035,17 @@ def analyze_ramp(
     n_bins = max(2, int(config.num_points))
     soc_span = max(1e-9, (100.0 - cutoff.soc_floor))
 
-    ordered_trace = sorted(
-        (float(row[0]), float(row[1]), float(row[2])) for row in trace
+    ordered_full = sorted(
+        (
+            float(row[0]),
+            float(row[1]),
+            float(row[2]),
+            float(row[3]) if len(row) >= 4 else float(row[2]),
+        )
+        for row in trace
         if len(row) >= 3 and all(math.isfinite(float(v)) for v in row[:3])
     )
+    ordered_trace = [(r[0], r[1], r[2]) for r in ordered_full]
     intervals = [max(0.0, b[0] - a[0]) for a, b in zip(ordered_trace, ordered_trace[1:])]
     positive_intervals = sorted(dt for dt in intervals if dt > 0)
     default_weight = positive_intervals[len(positive_intervals) // 2] if positive_intervals else 1.0
@@ -1089,6 +1106,7 @@ def analyze_ramp(
     result = _finalize_result(config, profile, points, warnings, i_ref_ma, cutoff, anomalies)
     # Keep the SOC selection for callers that want to compare ideal vs measured.
     result.anomalies = anomalies
+    result.trace = [[t, v, ia, ip] for t, v, ia, ip in ordered_full]
     return result
 
 
@@ -1171,4 +1189,28 @@ def export_sweep_csv(path: str | Path, result: SweepResult) -> Path:
                              f"{p.i_active_ma:.6f}", f"{p.i_sleep_ma:.6f}",
                              f"{p.i_avg_ma:.6f}", f"{p.segment_hours:.6f}",
                              f"{p.cumulative_hours:.6f}", "|".join(p.anomalies)])
+    return path
+
+
+def export_ramp_trace_csv(path: str | Path, result: SweepResult) -> Path:
+    """Export the full continuous ramp trace (time, voltage, avg/peak current)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["time_s", "voltage_mv", "voltage_v", "i_avg_ma", "i_peak_ma"])
+        for row in result.trace:
+            if len(row) < 3:
+                continue
+            t = float(row[0])
+            v_mv = float(row[1])
+            i_avg = float(row[2])
+            i_peak = float(row[3]) if len(row) >= 4 else i_avg
+            writer.writerow([
+                f"{t:.4f}",
+                f"{v_mv:.2f}",
+                f"{v_mv / 1000.0:.4f}",
+                f"{i_avg:.6f}",
+                f"{i_peak:.6f}",
+            ])
     return path

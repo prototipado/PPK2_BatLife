@@ -25,7 +25,7 @@ from core.battery import (
     load_soc_profile,
     soc_at_cutoff,
 )
-from core.capture import CaptureConfig, CaptureThread, compute_stats, decimate_minmax
+from core.capture import CaptureConfig, CaptureThread, band_stats, compute_stats, decimate_minmax
 from core.formatting import DASH, FIELD_FORMATS, fmt_num, parse_num
 from core.ppk2_driver import FakePPK2, PPK2Error, PPK2Hardware, SAMPLE_RATE_HZ
 from core.profiles import export_csv_xy, load_profile, save_profile
@@ -46,7 +46,7 @@ from core.sweep import (
     sweep_result_from_dict,
     voltage_mv_for_soc,
 )
-from core.paths import soc_profiles_dir, ensure_user_data_dir
+from core.paths import app_icon_path, soc_profiles_dir, ensure_user_data_dir
 from core.version import __version__
 
 from .plots import MplPlot
@@ -298,6 +298,12 @@ class BattLabApp(ctk.CTk):
         ctk.set_default_color_theme("blue")
 
         self.title(f"{STR['app_title']}  v{__version__}")
+        icon_path = app_icon_path()
+        if icon_path is not None:
+            try:
+                self.iconbitmap(str(icon_path))
+            except Exception:
+                pass
         if window_size:
             self.geometry(f"{int(window_size[0])}x{int(window_size[1])}")
         else:
@@ -546,6 +552,12 @@ class BattLabApp(ctk.CTk):
         self.lang = set_language(new_lang)
         self._save_ui_settings()
         self.title(f"{STR['app_title']}  v{__version__}")
+        icon_path = app_icon_path()
+        if icon_path is not None:
+            try:
+                self.iconbitmap(str(icon_path))
+            except Exception:
+                pass
 
         for child in list(self.winfo_children()):
             child.destroy()
@@ -1990,7 +2002,7 @@ class BattLabApp(ctk.CTk):
                 # setpoints used by the sweep, not a separate voltage reading.
                 sweep_voltage = [point.voltage_mv / 1000.0 for point in sweep.points]
                 voltage_ax = self.soc_plot.plot_secondary_line(
-                    sweep_soc, sweep_voltage, "V salida PPK2 programada (V)",
+                    sweep_soc, sweep_voltage, "V salida PPK2 (V)",
                     color=self.colors["accent2"],
                     label="V salida programada (barrido)",
                 )
@@ -2241,7 +2253,15 @@ class BattLabApp(ctk.CTk):
             plot, color = self.active_plot, self.colors["accent"]
         else:
             plot, color = self.sleep_plot, self.colors["accent2"]
-        x, ymin, ymax, yavg = result.band_for_plot(max_bins=480, smooth_bins=5)
+        ignore_n = int((float(getattr(result.config, "ignore_first_ms", 0.0)) / 1000.0)
+                       * int(result.sample_rate_hz))
+        if 0 < ignore_n < result.samples_ma.size:
+            t, ymin, ymax, yavg = band_stats(
+                result.samples_ma[ignore_n:], result.sample_rate_hz,
+                max_bins=480, smooth_bins=5)
+            x = t + ignore_n / float(result.sample_rate_hz)
+        else:
+            x, ymin, ymax, yavg = result.band_for_plot(max_bins=480, smooth_bins=5)
         plot.clear()
         duration = float(getattr(result.stats, "duration_s", x[-1] if x.size else 0.0))
         plot.plot_current_band(x, ymin, ymax, yavg, color=color, x_max_s=duration)
