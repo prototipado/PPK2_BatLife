@@ -1,7 +1,7 @@
 """Theme and i18n strings for BattLab-PPK2."""
 
 STR_ES = {
-    "app_title": "BattLab PPK2 - Estimador de vida de batería",
+    "app_title": "Battlab PPK2 - Estimador de vida de batería",
     "step1": "1. Batería y salida",
     "step2": "2. Captura activa",
     "step3": "3. Captura sleep",
@@ -72,7 +72,7 @@ STR_ES = {
     "comparison": "Comparar perfiles",
     "file": "Archivo",
     "help": "Ayuda",
-    "help_title": "Ayuda de BattLab PPK2",
+    "help_title": "Ayuda de Battlab PPK2",
     "help_subtitle": "Guía integrada de uso, parámetros, fórmulas y solución de problemas",
     "help_tab_guide": "Guía rápida",
     "help_tab_sweep": "Barrido",
@@ -84,7 +84,7 @@ STR_ES = {
     "lang_es": "ESP",
     "lang_en": "EN",
     "about": "Acerca de",
-    "about_title": "Acerca de BattLab PPK2",
+    "about_title": "Acerca de Battlab PPK2",
     "about_text": (
         "Basado en BattLab-One de Bluebird Labs (MIT).\n"
         "Copyright (c) 2020 Bluebird Labs LLC (código/idea original).\n\n"
@@ -333,7 +333,7 @@ STR_ES = {
 }
 
 STR_EN = {
-    "app_title": "BattLab PPK2 - Battery Life Estimator",
+    "app_title": "Battlab PPK2 - Battery Life Estimator",
     "step1": "1. Battery & Output",
     "step2": "2. Active Capture",
     "step3": "3. Sleep Capture",
@@ -404,7 +404,7 @@ STR_EN = {
     "comparison": "Compare profiles",
     "file": "File",
     "help": "Help",
-    "help_title": "BattLab PPK2 Help",
+    "help_title": "Battlab PPK2 Help",
     "help_subtitle": "Built-in guide covering workflow, parameters, formulas, and troubleshooting",
     "help_tab_guide": "Quick Guide",
     "help_tab_sweep": "Sweep",
@@ -416,7 +416,7 @@ STR_EN = {
     "lang_es": "ESP",
     "lang_en": "EN",
     "about": "About",
-    "about_title": "About BattLab PPK2",
+    "about_title": "About Battlab PPK2",
     "about_text": (
         "Based on BattLab-One by Bluebird Labs (MIT).\n"
         "Copyright (c) 2020 Bluebird Labs LLC (original code/concept).\n\n"

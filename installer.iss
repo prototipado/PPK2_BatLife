@@ -1,9 +1,9 @@
-﻿; BattLab-PPK2 Inno Setup script (optional)
+; BattLab-PPK2 Inno Setup script (optional)
 ; Requires Inno Setup 6.x. This is a SEPARATE optional step (not run by build.bat).
 
-#define MyAppName "BattLab PPK2"
+#define MyAppName "Battlab PPK2"
 #define MyAppVersion "1.0.0"
-#define MyAppPublisher "BattLab PPK2 (based on BattLab-One by Bluebird Labs, MIT)"
+#define MyAppPublisher "Battlab PPK2 (based on BattLab-One by Bluebird Labs, MIT)"
 #define MyAppExeName "BattLab-PPK2.exe"
 
 [Setup]

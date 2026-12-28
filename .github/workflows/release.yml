@@ -1,0 +1,89 @@
+name: Build and Release Windows EXE
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional tag to publish a GitHub Release (leave empty for artifact only)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pytest
+
+      - name: Run unit tests
+        run: python -m pytest -q
+
+      - name: Build BattLab-PPK2.exe with PyInstaller
+        run: python -m PyInstaller BattLab-PPK2.spec --noconfirm --clean
+
+      - name: Copy external resources next to exe
+        shell: pwsh
+        run: |
+          $distDir = "dist\BattLab-PPK2"
+          Copy-Item -Path "SOC_profiles" -Destination "$distDir\SOC_profiles" -Recurse -Force
+          Copy-Item -Path "LICENSE", "README.md" -Destination $distDir -Force
+          if (-not (Test-Path "$distDir\BattLab-PPK2.exe")) {
+            throw "BattLab-PPK2.exe was not generated."
+          }
+
+      - name: Smoke test frozen executable
+        shell: pwsh
+        run: |
+          & "dist\BattLab-PPK2\BattLab-PPK2.exe" --mock --smoke-test
+          if ($LASTEXITCODE -ne 0) {
+            throw "Smoke test failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Package portable ZIP
+        id: pkg
+        shell: pwsh
+        run: |
+          $ver = (python -c "from core.version import __version__; print(__version__)").Trim()
+          $tag = "${{ github.ref_name }}"
+          if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.release_tag }}" -ne "") {
+            $tag = "${{ inputs.release_tag }}"
+          }
+          $zipName = if ($tag -like "v*") { "BattLab-PPK2-$tag-win64.zip" } else { "BattLab-PPK2-v$ver-win64.zip" }
+          $zipPath = "dist\$zipName"
+          if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+          Compress-Archive -Path "dist\BattLab-PPK2\*" -DestinationPath $zipPath
+          echo "zip_path=$zipPath" >> $env:GITHUB_OUTPUT
+          echo "zip_name=$zipName" >> $env:GITHUB_OUTPUT
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pkg.outputs.zip_name }}
+          path: ${{ steps.pkg.outputs.zip_path }}
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          name: Battlab PPK2 ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          generate_release_notes: true
+          files: |
+            ${{ steps.pkg.outputs.zip_path }}

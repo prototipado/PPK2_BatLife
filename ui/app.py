@@ -603,7 +603,7 @@ class BattLabApp(ctk.CTk):
         top.pack_propagate(False)
         self.top_bar = top
 
-        ctk.CTkLabel(top, text="BattLab PPK2", font=ctk.CTkFont(size=18, weight="bold"),
+        ctk.CTkLabel(top, text="Battlab PPK2", font=ctk.CTkFont(size=18, weight="bold"),
                      text_color=c["accent"]).pack(side="left", padx=12)
 
         self.status_dot = ctk.CTkLabel(top, text="●", text_color=c["danger"], font=ctk.CTkFont(size=16))

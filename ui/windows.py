@@ -263,7 +263,7 @@ class AboutWindow(ctk.CTkToplevel):
         width = 600
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=20, pady=(16, 6))
-        ctk.CTkLabel(body, text=f"BattLab PPK2  ·  v{version}",
+        ctk.CTkLabel(body, text=f"Battlab PPK2  ·  v{version}",
                      font=ctk.CTkFont(size=16, weight="bold"),
                      text_color=colors["accent"]).pack(anchor="w")
         for para in STR["about_text"].split("\n\n"):

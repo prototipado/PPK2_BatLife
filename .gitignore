@@ -8,6 +8,8 @@ build/
 dist/
 build-*/
 dist-*/
+demo_screenshots/
+capturas_demo/
 *.spec.bak
 
 # Temporales de Windows / editores
