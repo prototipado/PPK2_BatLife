@@ -83,7 +83,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
-          name: Battlab PPK2 ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          name: Battlab PPK2 ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }} - Windows
+          make_latest: true
           generate_release_notes: true
           files: |
             ${{ steps.pkg.outputs.zip_path }}
