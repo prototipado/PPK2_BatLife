@@ -26,6 +26,7 @@ from core.battery import (
     soc_at_cutoff,
 )
 from core.capture import CaptureConfig, CaptureThread, band_stats, compute_stats, decimate_minmax
+from core.calibration import DEFAULT_GAINS, validate_gains
 from core.formatting import DASH, FIELD_FORMATS, fmt_num, parse_num
 from core.ppk2_driver import FakePPK2, PPK2Error, PPK2Hardware, SAMPLE_RATE_HZ
 from core.profiles import export_csv_xy, load_profile, save_profile
@@ -47,6 +48,7 @@ from core.paths import app_icon_path, soc_profiles_dir, ensure_user_data_dir
 from core.version import __version__
 
 from .plots import MplPlot
+from .calibration import CalibrationWindow
 from .theme import COLORS, LIGHT_COLORS, STR, get_language, set_language
 from .windows import AboutWindow, BrownoutConfirmDialog, CompareWindow, HelpWindow, SweepResultWindow
 
@@ -315,6 +317,14 @@ class BattLabApp(ctk.CTk):
             self.ppk2 = ppk2
         else:
             self.ppk2 = FakePPK2() if mock else PPK2Hardware()
+        self._calibration_window = None
+        self._gain_path = self.user_data_dir / (
+            "current_gains_mock.json" if mock else "current_gains.json")
+        try:
+            gains = validate_gains(json.loads(self._gain_path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError):
+            gains = DEFAULT_GAINS
+        self.ppk2.calibration.set_gains(gains)
         self.msg_queue: "queue.Queue[dict]" = queue.Queue()
         self._io_log_lines = deque(maxlen=400)
         set_io_logger = getattr(self.ppk2, "set_io_logger", None)
@@ -634,6 +644,10 @@ class BattLabApp(ctk.CTk):
         self.help_button = ctk.CTkButton(top, text=STR["help"], width=72, height=26,
                                          command=self._show_help, **self.btn_outline)
         self.help_button.pack(side="right", padx=(0, 2))
+        self.calibration_button = ctk.CTkButton(
+            top, text=("Calibration" if self.lang == "en" else "Calibración"),
+            width=94, height=26, command=self._show_calibration, **self.btn_outline)
+        self.calibration_button.pack(side="right", padx=(0, 4))
         self.appearance_var = ctk.StringVar(
             value=STR["theme_light"] if self.theme == "light" else STR["theme_dark"])
         self.appearance_switch = ctk.CTkSegmentedButton(
@@ -2818,6 +2832,26 @@ class BattLabApp(ctk.CTk):
         self._close_about_window()
         self._about_window = AboutWindow(self, self.colors, __version__, str(self.user_data_dir))
 
+    def _show_calibration(self):
+        if self._busy or self.sweep_busy:
+            messagebox.showinfo("PPK2", "Stop measurement before calibration."
+                                if self.lang == "en" else "Detené la medición antes de calibrar.")
+            return
+        win = self._calibration_window
+        if win is not None and win.winfo_exists():
+            win.focus()
+            return
+        self._calibration_window = CalibrationWindow(
+            self, self.ppk2.calibration.gains, self._save_current_gains)
+
+    def _save_current_gains(self, gains):
+        gains = validate_gains(gains)
+        self._gain_path.write_text(json.dumps(gains, indent=2), encoding="utf-8")
+        self.ppk2.calibration.set_gains(gains)
+        self._set_status("Gain factors saved. Capture again for updated readings."
+                         if self.lang == "en" else
+                         "Ganancias guardadas. Repetí las capturas para usar los factores nuevos.")
+
     def _close_about_window(self):
         win = self._about_window
         self._about_window = None
@@ -2883,6 +2917,11 @@ class BattLabApp(ctk.CTk):
         self._set_status("Reiniciado.")
 
     def _on_close(self):
+        calibration = self._calibration_window
+        if calibration is not None and calibration.busy:
+            calibration.cancel.set()
+            self.after(100, self._on_close)
+            return
         if self._closing_after_sweep:
             return
         try:

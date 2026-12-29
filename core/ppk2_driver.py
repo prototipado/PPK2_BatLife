@@ -27,6 +27,7 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
+from .calibration import RangeCalibration
 
 
 SAMPLE_RATE_HZ = 100_000
@@ -98,6 +99,7 @@ class PPK2Hardware(BasePPK2):
     """Real PPK2 device wrapper."""
 
     def __init__(self):
+        self.calibration = RangeCalibration()
         self._api = None
         self._port: Optional[str] = None
         self._mode = "source"
@@ -249,6 +251,17 @@ class PPK2Hardware(BasePPK2):
                 ok = None
                 self._log_io("WARN", f"Metadatos no disponibles ({type(exc).__name__}: {exc}); "
                                      "se usan calibraciones por defecto.")
+            # Apply local multipliers after the library's factory conversion.
+            # The range index comes from each ADC sample, including during auto-ranging.
+            original_adc_result = getattr(api, "get_adc_result", None)
+            if callable(original_adc_result):
+                def calibrated_adc_result(current_range, adc_value):
+                    current_a = original_adc_result(current_range, adc_value)
+                    return self.calibration.apply(current_range, current_a)
+
+                api.get_adc_result = calibrated_adc_result
+            elif any(g != 1.0 for g in self.calibration.gains):
+                raise PPK2Error("La versión de ppk2-api no admite ganancias por rango.")
         except Exception as e:
             try:
                 if self._api is not None and getattr(self._api, "ser", None):
@@ -446,6 +459,7 @@ class FakePPK2(BasePPK2):
         peak_change_mv / peak_change_ratio: change the active-event peak near
             the cutoff so anomaly detection can be exercised.
         """
+        self.calibration = RangeCalibration()
         self._connected = False
         self._port = "MOCK"
         self._mode = "source"
@@ -627,6 +641,9 @@ class FakePPK2(BasePPK2):
                 bits = [0xFF if s >= 15000.0 else 0 for s in samples]
             else:
                 bits = [0] * n
+            limits = (50, 500, 5000, 50000)
+            samples = [self.calibration.apply(sum(s >= limit for limit in limits), s * 1e-6) * 1e6
+                       for s in samples]
             return samples, bits
         # Fallback: treat as real bytes (should not happen for mock)
         return [], []

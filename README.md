@@ -84,6 +84,14 @@ El [análisis de ensayos](test/analisis.md) reúne los barridos con cargas resis
 
 Para regenerar el informe y las gráficas, ejecutá `python test/generar_analisis.py`.
 
+## Calibración local de ganancias
+
+El botón **Calibración**, junto a **Ayuda**, permite ajustar cinco multiplicadores de corriente por rango. Se aplican a las lecturas nuevas después de la conversión de la biblioteca del PPK2. Se guardan en `Documents/BattLab-PPK2/current_gains.json` y no modifican la memoria ni el firmware del instrumento. Los factores se comparten entre las unidades conectadas en esa instalación.
+
+Para proponer un factor, conectá una resistencia estable, habilitá la salida e ingresá su resistencia real y la tensión medida en sus bornes. **Medir y proponer factor** identifica el rango dominante y calcula `factor = (V/R) / I_leída`. Revisá la propuesta y pulsá **Aplicar y guardar**. Si aparecen varios rangos, elegí otra carga o tensión. Repetí el procedimiento con distintas cargas para cubrir los cinco rangos. Usá una resistencia y una medición de tensión de referencia adecuadas a la corriente y potencia del ensayo.
+
+**Restablecer** propone factores unitarios. Los resultados ya capturados conservan sus valores originales. La calibración es un ajuste experimental de ganancia y requiere validación con referencias independientes.
+
 ## Compilar el ejecutable (Windows)
 
 ```bat
