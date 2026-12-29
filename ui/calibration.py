@@ -18,7 +18,8 @@ class CalibrationWindow(ctk.CTkToplevel):
         self.cancel = threading.Event()
         self.result = None
         self.title(self.tr("Calibración de ganancias", "Gain calibration"))
-        self.geometry("510x590")
+        self.geometry("570x650")
+        self.minsize(530, 610)
         self.transient(app)
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.values = [ctk.DoubleVar(value=g) for g in gains]
@@ -60,8 +61,11 @@ class CalibrationWindow(ctk.CTkToplevel):
         self.measure = ctk.CTkButton(body, text=self.tr("Medir y proponer factor", "Measure and propose gain"),
                                      command=self.start_measure)
         self.measure.grid(row=10, column=0, columnspan=3, pady=4)
-        self.status = ctk.CTkLabel(body, text="", wraplength=435)
-        self.status.grid(row=11, column=0, columnspan=3, pady=4)
+        self.status = ctk.CTkLabel(
+            body, text=self.tr("Todavía no hay una medición.", "No measurement yet."),
+            wraplength=475, justify="left", anchor="w", fg_color=("gray88", "gray20"),
+            corner_radius=6)
+        self.status.grid(row=11, column=0, columnspan=3, sticky="ew", padx=8, pady=6)
         buttons = ctk.CTkFrame(body, fg_color="transparent")
         buttons.grid(row=12, column=0, columnspan=3, pady=8)
         for label, command in ((self.tr("Restablecer", "Reset"), self.reset),
@@ -106,6 +110,11 @@ class CalibrationWindow(ctk.CTkToplevel):
         if self.app._busy or self.app.sweep_busy or not self.app.ppk2.is_connected():
             messagebox.showinfo(self.title(), self.tr("Conectá el PPK2 y detené otras mediciones.",
                                                        "Connect the PPK2 and stop other measurements."), parent=self)
+            return
+        if self.app.mode_var.get() == "source" and not self.app._dut_output_on:
+            self.status.configure(text=self.tr(
+                "La salida DUT está apagada. Cerrá esta ventana, activala en la GUI y volvé a medir.",
+                "DUT output is off. Close this window, enable output in the main GUI, and measure again."))
             return
         try:
             r = float(self.resistance.get().replace(",", "."))
@@ -163,25 +172,37 @@ class CalibrationWindow(ctk.CTkToplevel):
             self.close()
             return
         if error or not stats or sum(s[0] for s in stats) < 100:
-            self.status.configure(text=error or self.tr("Sin muestras suficientes.", "Insufficient samples."))
+            self.status.configure(text=error or self.tr(
+                "Sin muestras suficientes. Revisá la conexión y que la salida esté activa.",
+                "Insufficient samples. Check the connection and that output is enabled."))
             return
         total = sum(s[0] for s in stats)
         n = max(range(5), key=lambda i: stats[i][0])
         count, summed = stats[n]
-        if count / total < 0.99:
-            self.status.configure(text=self.tr("Se mezclaron rangos. Elegí otra tensión o resistencia.",
-                                                "Multiple ranges detected. Change voltage or resistance."))
-            return
         mean_ua = summed / count * 1e6
+        expected_ua = v / r * 1e6
+        details = self.tr(
+            f"Rango R{n+1} · {count}/{total} muestras\n"
+            f"Leída: {mean_ua:.3f} µA · Referencia: {expected_ua:.3f} µA",
+            f"Range R{n+1} · {count}/{total} samples\n"
+            f"Measured: {mean_ua:.3f} µA · Reference: {expected_ua:.3f} µA")
+        if count / total < 0.99:
+            self.status.configure(text=details + "\n" + self.tr(
+                "Se mezclaron rangos. Elegí otra tensión o resistencia.",
+                "Multiple ranges detected. Change voltage or resistance."))
+            return
         try:
             gain = proposed_gain(v, r, mean_ua)
         except ValueError as exc:
-            self.status.configure(text=str(exc))
+            ratio = expected_ua / mean_ua if mean_ua > 0 else float("nan")
+            self.status.configure(text=details + "\n" + self.tr(
+                f"No se aplicó el factor ({ratio:.4g}). Revisá salida, R y tensión real.",
+                f"Gain not applied ({ratio:.4g}). Check output, R and actual voltage."))
             return
         self.values[n].set(gain)
-        self.status.configure(text=self.tr(
-            f"R{n+1}: {mean_ua:.3f} µA sin factor local. Propuesta {gain:.4f}.",
-            f"R{n+1}: {mean_ua:.3f} µA before local gain. Proposed {gain:.4f}."))
+        self.status.configure(text=details + "\n" + self.tr(
+            f"Factor propuesto: {gain:.4f}. Guardá para aplicarlo.",
+            f"Proposed gain: {gain:.4f}. Save to apply it."))
 
     def close(self):
         if self.busy:

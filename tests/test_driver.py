@@ -1,8 +1,9 @@
 """Pruebas del wrapper de hardware sin dispositivo fisico."""
 import sys
 import types
+import pytest
 
-from core.ppk2_driver import PPK2Hardware
+from core.ppk2_driver import PPK2Error, PPK2Hardware
 
 
 class _FakeSerial:
@@ -51,3 +52,10 @@ def test_connect_survives_metadata_decode_error(monkeypatch):
     finally:
         dev.disconnect()
     assert not dev.is_connected()
+
+
+def test_measure_requires_conversion_voltage():
+    dev = PPK2Hardware()
+    dev._api = _FakeApi("COM9")
+    with pytest.raises(PPK2Error, match="tensión de conversión"):
+        dev.start_measuring()

@@ -40,4 +40,7 @@ def proposed_gain(voltage_v, resistance_ohm, raw_current_ua):
     values = (voltage_v, resistance_ohm, raw_current_ua)
     if any(not math.isfinite(v) or v <= 0 for v in values):
         raise ValueError("Tensión, resistencia y corriente deben ser positivas y finitas.")
-    return validate_gains([voltage_v / resistance_ohm * 1e6 / raw_current_ua] * 5)[0]
+    gain = voltage_v / resistance_ohm * 1e6 / raw_current_ua
+    if not math.isfinite(gain) or not 0.5 <= gain <= 1.5:
+        raise ValueError(f"Factor calculado {gain:.4g} fuera del intervalo 0,5–1,5.")
+    return gain

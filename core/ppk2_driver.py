@@ -349,6 +349,10 @@ class PPK2Hardware(BasePPK2):
     def start_measuring(self) -> None:
         with self._io_lock:
             self._require()
+            if hasattr(self._api, "current_vdd") and self._api.current_vdd is None:
+                raise PPK2Error(
+                    "Falta configurar la tensión de conversión. "
+                    "Configurá el voltaje de salida antes de medir.")
             self._pending_raw = b""
             self._api.remainder = {"sequence": b"", "len": 0}
             self._rx_window_start = time.monotonic()
