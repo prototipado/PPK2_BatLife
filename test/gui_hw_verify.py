@@ -176,25 +176,16 @@ class HardwareGuiRunner(DemoRunner):
         app.sleep_dur_var.set("10")
         app._update_soc_chart()
 
-    def _run_sweep_mode(self, name: str, mode: str, snap: str, **kwargs):
+    def _run_current_sweep(self, snap: str, **kwargs):
         app = self.app
         app.scroll_left_to(1.0)
-        app.sweep_mode_var.set(mode)
         app.sweep_points_var.set(str(kwargs.get("points", 4)))
         app.sweep_dist_var.set("Uniforme")
-        app.sweep_active_var.set(str(kwargs.get("active", 0.3)))
-        app.sweep_sleep_var.set(str(kwargs.get("sleep", 0.3)))
+        app.sweep_capture_var.set(str(kwargs.get("capture", 0.3)))
         app.sweep_settle_var.set("0")
         app.sweep_settle_auto_var.set(False)
-        app.sweep_real_sleep_var.set("10")
         app.sweep_drop_var.set(kwargs.get("drop", "Ninguna"))
-        if mode == "Rampa comprimida":
-            app.ramp_start_var.set("4.0")
-            app.ramp_end_var.set("3.4")
-            app.ramp_speed_var.set("60")
-            app.ramp_max_step_var.set("25")
-            app.ramp_active_period_var.set("1.0")
-        app._on_sweep_mode_change()
+        app._update_sweep_estimate()
         yield ("delay", 200)
         try:
             app._start_sweep()
@@ -264,15 +255,8 @@ class HardwareGuiRunner(DemoRunner):
         yield from self._snap(app, "09_soc_vida_mixto")
 
         # 08 - barridos con la carga de 10 kohm conectada
-        yield from self._run_sweep_mode(
-            "stepped", "Escalonado", "10_barrido_escalonado_10kohm",
-            points=4, active=0.3, sleep=0.3)
-        yield from self._run_sweep_mode(
-            "fast", "Rápido", "11_barrido_rapido_10kohm",
-            points=4, active=0.2, sleep=0.2)
-        yield from self._run_sweep_mode(
-            "ramp", "Rampa comprimida", "12_barrido_rampa_10kohm",
-            points=4, active=0.2, sleep=0.2)
+        yield from self._run_current_sweep(
+            "10_barrido_10kohm", points=4, capture=0.3)
 
         # 09 - aviso de brownout (no se ejecuta)
         try:
@@ -293,9 +277,8 @@ class HardwareGuiRunner(DemoRunner):
         self._power(True)
         yield ("delay", 600)
         yield from self._snap(app, "14_barrido_pre_100ohm")
-        yield from self._run_sweep_mode(
-            "stepped_100", "Escalonado", "15_barrido_escalonado_100ohm",
-            points=4, active=0.3, sleep=0.3)
+        yield from self._run_current_sweep(
+            "15_barrido_100ohm", points=4, capture=0.3)
 
         # 11 - estado final
         self._power(False)

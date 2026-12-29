@@ -408,23 +408,16 @@ class SweepResultWindow(ctk.CTkToplevel):
         iv_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
         iv_frame.grid_rowconfigure(1, weight=1)
         iv_frame.grid_columnconfigure(0, weight=1)
-        iv_title = "Corriente vs V" if result.mode == "ramp" else STR["sweep_chart_iv"]
+        iv_title = "Corriente vs V"
         ctk.CTkLabel(iv_frame, text=iv_title, font=ctk.CTkFont(weight="bold"),
                      text_color=colors["text"]).grid(row=0, column=0, sticky="w", padx=8, pady=3)
         self.iv_plot = MplPlot(iv_frame, title="", xlabel="V", ylabel="Corriente (mA)",
                                colors=colors, figsize=(5.2, 2.8), save_name="barrido_iv")
         self.iv_plot.widget.grid(row=1, column=0, sticky="nsew", padx=6)
         self.iv_plot.get_toolbar().grid(row=2, column=0, sticky="w", padx=6, pady=(2, 4))
-        iv_note = (
-            "La curva muestra la corriente medida después de estabilizar cada voltaje."
-            if result.mode == "ramp" else
-            "I prom pondera I activa y reposo con los tiempos configurados."
-        )
         ctk.CTkLabel(
-            iv_frame,
-            text=iv_note + ("" if result.mode == "ramp" else
-                            " Los puntos rojos señalan alertas detectadas."),
-            text_color=colors["muted"], justify="left", anchor="w", wraplength=540,
+            iv_frame, text="Corriente media medida en cada voltaje.",
+            text_color=colors["muted"], justify="left", anchor="w",
             font=ctk.CTkFont(size=9),
         ).grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 5))
 
@@ -452,12 +445,8 @@ class SweepResultWindow(ctk.CTkToplevel):
         table_wrap.grid_rowconfigure(1, weight=1)
         ctk.CTkLabel(table_wrap, text=STR["sweep_summary"], font=ctk.CTkFont(weight="bold"),
                      text_color=colors["accent"]).grid(row=0, column=0, sticky="w", padx=10, pady=(5, 2))
-        is_ramp = result.mode == "ramp"
-        headers = (STR["tbl_soc"], STR["tbl_voltage"],
-                   "I medida (mA)" if is_ramp else STR["tbl_i_avg"])
-        if not is_ramp:
-            headers += (STR["tbl_i_active"], STR["tbl_i_sleep"])
-        headers += (STR["tbl_segment_h"], STR["tbl_cum_h"], STR["tbl_anomaly"])
+        headers = (STR["tbl_soc"], STR["tbl_voltage"], "I medida (mA)",
+                   STR["tbl_segment_h"], STR["tbl_cum_h"], STR["tbl_anomaly"])
         header_frame = ctk.CTkScrollableFrame(table_wrap, fg_color="transparent", height=150)
         header_frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
         for col in range(len(headers)):
@@ -473,9 +462,6 @@ class SweepResultWindow(ctk.CTkToplevel):
                 f"{point.voltage_mv}",
                 fmt_num("avg_ma", point.i_avg_ma),
             )
-            if not is_ramp:
-                values += (fmt_num("avg_ma", point.i_active_ma),
-                           fmt_num("avg_ma", point.i_sleep_ma))
             values += (
                 fmt_num("life_h", point.segment_hours),
                 fmt_num("life_h", point.cumulative_hours),
@@ -498,10 +484,7 @@ class SweepResultWindow(ctk.CTkToplevel):
             f"{STR['sweep_diff']}: {result.difference_percent:+.2f} %",
             f"{STR['tbl_eff_mah']}: {fmt_num('eff_mah', result.effective_capacity_mah)}   "
             f"I_ref: {fmt_num('avg_ma', result.i_ref_ma)} mA",
-            ("I prom = promedio temporal observado en la rampa."
-             if result.mode == "ramp" else
-             (f"I prom ponderada con {result.config.active_capture_s:g} s activa + "
-              f"{result.config.real_sleep_period_s:g} s sleep.")),
+            "I medida = promedio de las muestras de cada punto.",
         ]
         if result.anomalies:
             seen = []
@@ -556,25 +539,9 @@ class SweepResultWindow(ctk.CTkToplevel):
                                    label=STR["sweep_curve_label"])
         if xs:
             self.iv_plot.plot_line(xs, ys, color=self.colors["accent"], linewidth=1.4,
-                                   label="I medida por tramo" if result.mode == "ramp" else "I promedio ponderada")
-            if result.mode != "ramp":
-                self.iv_plot.plot_line(
-                    xs, [p.i_active_ma for p in points], color=self.colors["accent2"],
-                    linewidth=1.1, label="I activa",
-                )
-                self.iv_plot.plot_line(
-                    xs, [p.i_sleep_ma for p in points], color=self.colors["warn"],
-                    linewidth=1.1, label="I sleep",
-                )
-            if result.anomalies and result.mode != "ramp":
-                ax, ay = [], []
-                for anomaly in result.anomalies:
-                    nearest = min(points, key=lambda p: abs(p.voltage_mv - anomaly.voltage_mv))
-                    ax.append(anomaly.voltage_mv / 1000.0)
-                    ay.append(nearest.i_sleep_ma if anomaly.kind == "sleep_level"
-                              else nearest.i_active_ma)
-                self.iv_plot.plot_points(ax, ay, color=self.colors["danger"], size=38,
-                                         label="Alerta detectada")
+                                   label="Corriente medida")
+            self.iv_plot.plot_points(xs, ys, color=self.colors["accent"], size=18,
+                                     label="Puntos medidos")
             legend = self.iv_plot.ax.legend(
                 loc="best", fontsize=7, facecolor=self.colors["panel"],
                 edgecolor=self.colors["grid"], labelcolor=self.colors["plot_fg"],

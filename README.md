@@ -9,7 +9,7 @@ Está basada en **BattLab-One** de Bluebird Labs (licencia MIT), conservando su 
 - **Control del PPK2**: modos **Source Meter** (el PPK2 alimenta al DUT entre `0,8 V` y `5,0 V`) y **Ampere Meter** (fuente externa).
 - **Captura Activa y Sleep**: medición a 100 kSPS con disparo opcional por **umbral de corriente (mA)** o por cualquiera de los **8 pines digitales (`D0–D7`)** del PPK2.
 - **Estimación de vida y Optimización**: calcula capacidad efectiva, corriente promedio ponderada y autonomía (horas/días), con columna *Optimizado* para probar escenarios sin volver a medir.
-- **Barrido de descarga**: evalúa el consumo en función del voltaje mediante `Escalonado` (actividad y reposo por punto SOC) o `Rampa comprimida` (corriente total por nivel de voltaje). Integra la autonomía por tramos de SOC, busca *brownout* y exporta el resumen y la curva. Para un barrido escalonado más corto, reduce el tiempo de captura sleep.
+- **Barrido de descarga**: mide una única corriente media por punto de voltaje, después de la estabilización. Integra la autonomía por tramos de SOC y exporta el resumen. Prepara el estado del equipo antes de cada corrida y guarda los resultados para compararlos. También incluye búsqueda de *brownout*.
 - **Perfiles y exportación**: guardado/carga en JSON, comparación entre perfiles y exportación a CSV.
 - **Interfaz**: idioma **ESP / EN**, tema **Oscuro / Claro** y modo simulación (`--mock`) para usar sin hardware.
 

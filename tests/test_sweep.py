@@ -73,12 +73,13 @@ class ScriptedDevice:
 
 def make_config(**kwargs):
     defaults = dict(
-        mode="stepped",
+        mode="single",
         rated_capacity_mah=2600.0,
         cutoff_v=3.2,
         cells_series=1,
         cells_parallel=1,
         num_points=8,
+        capture_s=0.5,
         active_capture_s=0.5,
         sleep_capture_s=3.0,
         settle_s=0.0,
@@ -97,12 +98,32 @@ def test_constant_current_reproduces_simple_method_exactly():
     device = ScriptedDevice(lambda _mv: 5.0, sleep_ma=0.1)
     result = run_sweep(cfg, PROFILE, device)
 
-    i_prom = average_current_ma(5.0, cfg.active_capture_s, 0.1, cfg.real_sleep_period_s)
+    i_prom = 5.0
     expected = effective_capacity_mah(2600.0, 3.2, PROFILE) / i_prom
     assert math.isclose(result.life_hours, expected, rel_tol=0, abs_tol=1e-9)
     assert math.isclose(result.simple_life_hours, expected, rel_tol=0, abs_tol=1e-9)
     assert math.isclose(result.difference_percent, 0.0, abs_tol=1e-9)
     assert all(math.isclose(p.i_avg_ma, i_prom, abs_tol=1e-12) for p in result.points)
+
+
+def test_sweep_measures_only_one_current_per_point(tmp_path):
+    class CaptureSpy(ScriptedDevice):
+        def __init__(self):
+            super().__init__(lambda mv: mv / 1000.0)
+            self.captures = []
+
+        def capture_samples(self, duration_s, discard_s=0.0):
+            self.captures.append((self.current_mv, duration_s))
+            return super().capture_samples(duration_s, discard_s)
+
+    device = CaptureSpy()
+    result = run_sweep(make_config(), PROFILE, device)
+    assert len(device.captures) == len(result.points) + 1  # initial ESR reference
+    assert all(duration == 0.5 for _, duration in device.captures)
+    assert all(p.i_active_ma is None and p.i_sleep_ma is None for p in result.points)
+    path = export_sweep_csv(tmp_path / "single.csv", result)
+    header = path.read_text(encoding="utf-8").splitlines()[0]
+    assert "i_avg_ma" in header and "i_active" not in header and "i_sleep" not in header
 
 
 def test_increasing_current_at_low_voltage_shortens_life():

@@ -26,7 +26,7 @@ import csv
 import json
 import math
 import time
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
@@ -276,12 +276,13 @@ def soc_from_voltage(
 class SweepConfig:
     """All sweep parameters.  Durations are seconds, currents mA, voltages V."""
 
-    mode: str = "stepped"                 # stepped | fast | ramp
+    mode: str = "single"                  # legacy files may contain stepped/fast/ramp
     rated_capacity_mah: float = 2600.0
     cutoff_v: float = 3.2
     cells_series: int = 1
     cells_parallel: int = 1
     num_points: int = 10
+    capture_s: float = 1.0
     active_capture_s: float = 1.0
     sleep_capture_s: float = 3.0
     settle_s: float = DEFAULT_SETTLE_S
@@ -323,8 +324,8 @@ class SweepPoint:
     voltage_mv: int
     ocv_v: float = 0.0
     esr_ohm: float = 0.0
-    i_active_ma: Optional[float] = 0.0
-    i_sleep_ma: Optional[float] = 0.0
+    i_active_ma: Optional[float] = None
+    i_sleep_ma: Optional[float] = None
     i_avg_ma: float = 0.0
     active_duration_s: float = 0.0
     sleep_duration_s: float = 0.0
@@ -388,6 +389,15 @@ class SweepResult:
 
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)
+        if self.mode == "single":
+            for point in data["points"]:
+                for key in ("i_active_ma", "i_sleep_ma", "active_duration_s", "sleep_duration_s"):
+                    point.pop(key, None)
+            for key in ("active_capture_s", "sleep_capture_s", "real_sleep_period_s",
+                        "fast_sleep_capture_s", "ramp_start_v", "ramp_end_v",
+                        "ramp_speed_mv_s", "ramp_max_step_mv", "ramp_active_period_s",
+                        "ramp_settle_s", "ramp_restart_each_step", "cycle_threshold_ma"):
+                data["config"].pop(key, None)
         data["format"] = "battlab-ppk2-sweep"
         data["version"] = 1
         data["battery"] = {
@@ -632,11 +642,10 @@ def _end_session(device: SweepDevice) -> None:
 
 
 def estimate_sweep_seconds(config: SweepConfig, num_points: Optional[int] = None) -> float:
-    """Wall-clock estimate (never includes the real DUT sleep period)."""
+    """Estimated duration of one current capture per voltage level."""
     count = int(num_points if num_points is not None else config.num_points)
-    per_point = (config.settle_s + config.active_capture_s
-                 + config.effective_sleep_capture_s() + 0.05)
-    return float(config.active_capture_s + 0.3 + count * per_point)
+    per_point = config.settle_s + config.capture_s + config.transient_discard_s + 0.05
+    return float(config.capture_s + config.transient_discard_s + 0.2 + count * per_point)
 
 
 def run_sweep(
@@ -646,11 +655,13 @@ def run_sweep(
     cancel: Optional[Callable[[], bool]] = None,
     progress: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> SweepResult:
-    """Execute a stepped or fast sweep synchronously.
+    """Measure one mean current at each selected SOC voltage.
 
     The caller runs this in a worker thread and handles output restoration in
     ``finally``.  Cancellation raises :class:`SweepCancelled`.
     """
+    config = replace(config, mode="single")
+
     def check_cancel():
         if cancel is not None and cancel():
             raise SweepCancelled("Barrido cancelado por el usuario.")
@@ -674,10 +685,10 @@ def run_sweep(
 
     _begin_session(device)
     try:
-        # Initial active capture -> I_ref.
+        # Reference current for the optional ESR voltage correction.
         device.set_voltage_mv(int(config.initial_voltage_mv))
         device.settle(0.2)
-        initial = device.capture_samples(config.active_capture_s, config.transient_discard_s)
+        initial = device.capture_samples(config.capture_s, config.transient_discard_s)
         i_ref = reference_current(initial, config.drop_criterion)
         if i_ref <= 0:
             warnings.append("I_ref ≤ 0: se usa 0 para el cálculo de caída por ESR.")
@@ -711,13 +722,8 @@ def run_sweep(
                 device.settle(config.settle_s)
 
             check_cancel()
-            active = device.capture_samples(config.active_capture_s, config.transient_discard_s)
-            i_active = reference_current(active, config.drop_criterion) if use_esr else sample_average(active)
-            sleep = device.capture_samples(config.effective_sleep_capture_s(),
-                                           config.transient_discard_s)
-            i_sleep = sample_average(sleep)
-            i_avg = average_current_ma(i_active, config.active_capture_s,
-                                       i_sleep, config.real_sleep_period_s)
+            samples = device.capture_samples(config.capture_s, config.transient_discard_s)
+            i_avg = sample_average(samples)
             if i_avg <= 0:
                 warnings.append(f"SOC {soc:.1f} %: I_prom ≤ 0; punto descartado.")
                 emit({"type": "point_skipped", "index": index, "soc": soc,
@@ -729,11 +735,11 @@ def run_sweep(
                 voltage_mv=int(mv),
                 ocv_v=float(ocv),
                 esr_ohm=float(esr),
-                i_active_ma=float(i_active),
-                i_sleep_ma=float(i_sleep),
+                i_active_ma=None,
+                i_sleep_ma=None,
                 i_avg_ma=float(i_avg),
-                active_duration_s=float(config.active_capture_s),
-                sleep_duration_s=float(config.real_sleep_period_s),
+                active_duration_s=0.0,
+                sleep_duration_s=0.0,
             )
             points.append(point)
             elapsed = time.monotonic() - started
@@ -1170,6 +1176,15 @@ def export_sweep_csv(path: str | Path, result: SweepResult) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
+        if result.mode == "single":
+            writer.writerow(["soc_percent", "voltage_mv", "ocv_v", "esr_ohm",
+                             "i_avg_ma", "segment_hours", "cumulative_hours"])
+            for p in result.points:
+                writer.writerow([f"{p.soc_percent:.6f}", p.voltage_mv,
+                                 f"{p.ocv_v:.6f}", f"{p.esr_ohm:.6f}",
+                                 f"{p.i_avg_ma:.6f}", f"{p.segment_hours:.6f}",
+                                 f"{p.cumulative_hours:.6f}"])
+            return path
         writer.writerow(["soc_percent", "voltage_mv", "ocv_v", "esr_ohm",
                          "i_active_ma", "i_sleep_ma", "i_avg_ma",
                          "segment_hours", "cumulative_hours", "anomalies"])

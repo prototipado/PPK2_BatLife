@@ -123,6 +123,7 @@ STR_ES = {
     "tb_pan": "Pan",
     "tb_save": "Guardar PNG",
     # ---- Barrido de descarga ----
+    "sweep_capture_s": "Captura (s)",
     "sweep_mode": "Modo",
     "sweep_mode_stepped": "Escalonado",
     "sweep_mode_fast": "Rápido",
@@ -250,33 +251,20 @@ STR_ES = {
          "• Exportar CSV activo / sleep guarda las muestras completas con su eje de tiempo para análisis externo."),
     ],
     "help_sweep_blocks": [
-        ("Escalonado",
-         "Fija un voltaje en cada punto SOC, espera la estabilización y captura corriente activa y sleep. Calcula el promedio con el período real de reposo. Úsalo para dispositivos con estados de actividad y reposo; acortar las capturas reduce el tiempo y puede perder eventos poco frecuentes."),
-        ("Elección del modo",
-         "Escalonado permite acortar Captura sleep para ahorrar tiempo. El antiguo modo Rápido utilizaba el mismo procedimiento con los mismos tiempos de la GUI y ya no aparece en el selector. Una captura corta puede perder eventos poco frecuentes."),
-        ("Rampa comprimida",
-         "Recorre V inicio a V fin en pasos de hasta Paso máx. Espera la estabilización antes de medir la corriente total de cada nivel. Úsala para una carga continua, como una resistencia. La velocidad define la pendiente objetivo y una espera larga puede extender el recorrido."),
-        ("Puntos, distribución y tiempos de captura",
-         "• Puntos define la resolución SOC de la curva.\n"
-         "• Uniforme reparte los puntos en SOC; Cerca del corte concentra resolución cerca del voltaje de corte.\n"
-         "• Captura activa (s) y Captura sleep (s) son los tiempos efectivamente medidos; Período real sleep (s) pondera el cálculo en Escalonado."),
-        ("Estabilización y caída por ESR",
-         "• Espera fija pausa tras cambiar voltaje; Estabilización automática vigila variaciones hasta cumplir tolerancia o tope máximo.\n"
-         "• Criterio ESR (pico, promedio o ninguna) estima la caída de tensión interna del pack."),
-        ("Opciones de rampa",
-         "• V inicio y V fin delimitan el recorrido.\n"
-         "• Velocidad: 1 mV/s apunta a recorrer 1 mV por segundo en promedio.\n"
-         "• Paso máx. limita el cambio entre niveles. Estabilización por paso define la espera antes de medir.\n"
-         "• Micro-pasos con stop/restart reinicia la medición en cada cambio de tensión; ayuda con algunos DUTs pero aumenta la duración."),
+        ("Barrido de corriente",
+         "Fija el voltaje correspondiente a cada punto SOC, espera la estabilización y mide la corriente media durante el tiempo de captura. La aplicación no controla ni identifica el estado del equipo. Prepara el estado deseado antes de iniciar y guarda cada corrida para compararlas."),
+        ("Puntos y tiempos",
+         "• Puntos define la resolución de la curva. Uniforme reparte los puntos en SOC y Cerca del corte concentra puntos al final.\n"
+         "• Captura define cuánto tiempo se mide en cada voltaje. Una captura corta puede perder eventos poco frecuentes.\n"
+         "• Estabilización fija espera tras el cambio de voltaje. La opción automática observa la variación hasta alcanzar la tolerancia o el tiempo máximo."),
+        ("Voltaje y ESR",
+         "El criterio ESR utiliza una captura inicial de referencia para estimar la caída de tensión interna de la batería. Selecciona Ninguna para desactivar esa corrección."),
         ("Brownout y parada de emergencia",
-         "• Buscar brownout reduce el voltaje por pasos (Paso brownout y Pausa) hasta detectar una caída relativa de corriente o reinicio. Puede corromper memoria no volátil si el DUT escribe en ese momento.\n"
-         "• Parada de emergencia interrumpe el barrido de inmediato y restaura la salida."),
+         "Buscar brownout reduce el voltaje por pasos hasta detectar una caída relativa de corriente o reinicio. Puede afectar la memoria no volátil si el equipo escribe. La parada de emergencia interrumpe el barrido y restaura la salida."),
     ],
     "help_formulas_blocks": [
-        ("Corriente promedio para dos estados",
-         "Escalonado pondera las corrientes por la duración de actividad y el período real de reposo:\n"
-         "I_prom = (I_activa × t_activa + I_sleep × t_sleep) / (t_activa + t_sleep)\n"
-         "Rampa usa el promedio temporal de las muestras observadas en cada tramo de SOC."),
+        ("Corriente medida",
+         "Cada punto usa el promedio de las muestras de corriente durante la captura. La aplicación no identifica estados del equipo. Guarda corridas separadas para compararlas."),
         ("Voltaje bajo carga y ESR",
          "Para una celda: V_carga ≈ OCV(SOC) − I_ref × ESR (con I_ref en A).\n"
          "Para un pack con celdas en serie y paralelo:\n"
@@ -294,8 +282,6 @@ STR_ES = {
          "Los perfiles viven en la carpeta SOC_profiles junto al ejecutable. El formato base usa columnas:\n"
          "SOC(%), Open Voltage(V), ESR(ohm)\n"
          "Usa coma como separador, punto decimal y valores numéricos ordenados."),
-        ("Qué representan las anomalías",
-         "Las alertas del barrido se infieren de la traza de corriente (cambios de duración, nivel sleep, picos o caídas bruscas compatibles con reinicios). Son indicios estadísticos para revisar, no una confirmación de reinicio."),
     ],
     "help_trouble_blocks": [
         ("Comprobación rápida con resistencia conocida",
@@ -453,6 +439,7 @@ STR_EN = {
     "tb_zoom": "Zoom",
     "tb_pan": "Pan",
     "tb_save": "Save PNG",
+    "sweep_capture_s": "Capture (s)",
     "sweep_mode": "Mode",
     "sweep_mode_stepped": "Stepped",
     "sweep_mode_fast": "Fast",
@@ -579,33 +566,20 @@ STR_EN = {
          "• Export active / sleep CSV saves full sample arrays with timestamps for external analysis."),
     ],
     "help_sweep_blocks": [
-        ("Stepped",
-         "Sets a voltage at each SOC point, waits for settling, and captures active and sleep current. It weights the average using the real sleep period. Use it for devices with active and sleep states. Short captures save time but may miss infrequent events."),
-        ("Choosing a mode",
-         "Stepped lets you shorten Sleep capture to save time. The former Fast mode used the same procedure with the same GUI times and has been removed from the selector. Short captures may miss infrequent events."),
-        ("Compressed ramp",
-         "Sweeps from Start V to End V in steps up to Max step. Each step settles before measuring total current. Use it for continuous loads such as a resistor. Speed sets the target slope and long settling times may extend the sweep."),
-        ("Points, distribution & capture times",
-         "• Points sets the SOC curve resolution.\n"
-         "• Uniform spaces points evenly in SOC; Near cutoff concentrates resolution near the cutoff voltage.\n"
-         "• Active capture (s) and Sleep capture (s) are actual measurement times; Real sleep period (s) weights Stepped calculations."),
-        ("Settling & ESR drop",
-         "• Fixed wait pauses after each voltage change; Auto settle monitors variations until tolerance or max settle is reached.\n"
-         "• ESR criterion (peak, average, or none) estimates internal pack voltage drop."),
-        ("Ramp options",
-         "• Start V and End V define the sweep range.\n"
-         "• Speed: 1 mV/s targets an average change of 1 mV per second.\n"
-         "• Max step limits the voltage change between levels. Settling per step sets the wait before measurement.\n"
-         "• Micro-steps with stop/restart restarts measurement on each voltage step; helps some DUTs at the cost of extra duration."),
-        ("Brownout & emergency stop",
-         "• Find brownout steps voltage down (Brownout step and Pause) until a relative current drop or reset is detected. May corrupt non-volatile memory if the DUT is writing.\n"
-         "• Emergency stop aborts the sweep immediately and restores output."),
+        ("Current sweep",
+         "Sets the voltage for each SOC point, waits for settling and measures mean current for the capture duration. The application does not control or identify the device state. Prepare the desired state before starting and save each run for comparison."),
+        ("Points and timing",
+         "• Points sets curve resolution. Uniform spaces points across SOC and Near cutoff concentrates them near the end.\n"
+         "• Capture sets the measurement duration at each voltage. Short captures may miss infrequent events.\n"
+         "• Fixed settling waits after each voltage change. Automatic settling monitors variation until tolerance or the maximum time is reached."),
+        ("Voltage and ESR",
+         "The ESR criterion uses an initial reference capture to estimate internal battery voltage drop. Select None to disable correction."),
+        ("Brownout and emergency stop",
+         "Brownout search steps voltage down until a relative current drop or reset is detected. This can affect non-volatile memory during writes. Emergency stop interrupts the sweep and restores output."),
     ],
     "help_formulas_blocks": [
-        ("Two-state average current",
-         "Stepped weights currents by active duration and the real sleep period:\n"
-         "I_avg = (I_active × t_active + I_sleep × t_sleep) / (t_active + t_sleep)\n"
-         "Ramp uses the time average of samples observed in each SOC bin."),
+        ("Measured current",
+         "Each point uses the mean of current samples during capture. The application does not identify device states. Save separate runs for comparison."),
         ("Loaded voltage & ESR",
          "For a single cell: V_load ≈ OCV(SOC) − I_ref × ESR (with I_ref in A).\n"
          "For a pack with series and parallel cells:\n"
@@ -623,8 +597,6 @@ STR_EN = {
          "Profiles live in the SOC_profiles folder next to the executable. Base format uses columns:\n"
          "SOC(%), Open Voltage(V), ESR(ohm)\n"
          "Use comma separators, decimal points, and ordered numeric values."),
-        ("What anomalies represent",
-         "Sweep alerts are inferred from the current trace (duration shifts, sleep-level shifts, spikes, or sharp drops consistent with resets). They are statistical indicators to inspect, not definitive proof of a reset."),
     ],
     "help_trouble_blocks": [
         ("Quick check with a known resistor",
