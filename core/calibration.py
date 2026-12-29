@@ -1,23 +1,14 @@
 """User gain validation and per-range measurement statistics."""
 import math
-import re
 
 DEFAULT_GAINS = (1.0,) * 5
 
 
 def validate_gains(values):
     gains = tuple(float(v) for v in values)
-    if len(gains) != 5 or any(not math.isfinite(v) or not 0.5 <= v <= 1.5 for v in gains):
-        raise ValueError("Se requieren cinco ganancias entre 0,5 y 1,5.")
+    if len(gains) != 5 or any(not math.isfinite(v) or not 0.9 <= v <= 1.1 for v in gains):
+        raise ValueError("Se requieren cinco ganancias entre 0,9 y 1,1.")
     return gains
-
-
-def parse_user_gains(metadata):
-    """Read all five user gains from a PPK2 metadata response."""
-    found = dict(re.findall(r"^UG([0-4]):\s*([^\r\n]+)", metadata or "", re.MULTILINE))
-    if len(found) != 5:
-        raise ValueError("El PPK2 no devolvió las cinco ganancias UG.")
-    return validate_gains(found[str(i)].strip() for i in range(5))
 
 
 class RangeCalibration:
@@ -36,7 +27,7 @@ class RangeCalibration:
         return stats
 
     def apply(self, range_index, current):
-        """Apply gain in the simulator, where no device conversion exists."""
+        """Apply the session gain to a converted current reading."""
         index = int(range_index)
         if not 0 <= index < 5:
             return current
@@ -58,6 +49,6 @@ def proposed_gain(voltage_v, resistance_ohm, measured_current_ua, current_gain=1
     if any(not math.isfinite(v) or v <= 0 for v in values):
         raise ValueError("Tensión, resistencia y corriente deben ser positivas y finitas.")
     gain = current_gain * voltage_v / resistance_ohm * 1e6 / measured_current_ua
-    if not math.isfinite(gain) or not 0.5 <= gain <= 1.5:
-        raise ValueError(f"Factor calculado {gain:.4g} fuera del intervalo 0,5–1,5.")
+    if not math.isfinite(gain) or not 0.9 <= gain <= 1.1:
+        raise ValueError(f"Factor calculado {gain:.4g} fuera del intervalo 0,9–1,1.")
     return gain

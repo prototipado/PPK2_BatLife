@@ -22,8 +22,8 @@ from docx.shared import Cm, Inches, Pt, RGBColor
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 FIGURES = {f["number"]: f for f in json.loads((DOCS / "figures.yaml").read_text(encoding="utf-8"))}
-DOCX_OUT = DOCS / "Manual_BattLab-PPK2_v1.0.1.docx"
-PDF_OUT = DOCS / "Manual_BattLab-PPK2_v1.0.1.pdf"
+DOCX_OUT = DOCS / "Manual_BattLab-PPK2_v1.0.2.docx"
+PDF_OUT = DOCS / "Manual_BattLab-PPK2_v1.0.2.pdf"
 BLUE = "1776A8"
 GRAY = "59636E"
 
@@ -155,7 +155,7 @@ def build():
     header.runs[0].font.color.rgb = RGBColor.from_string(GRAY)
     footer = sec.footer.paragraphs[0]
     footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    footer.add_run("BattLab PPK2 v1.0.1  ·  Página ")
+    footer.add_run("BattLab PPK2 v1.0.2  ·  Página ")
     field(footer, "PAGE")
 
     # Cover
@@ -172,13 +172,13 @@ def build():
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.add_run().add_picture(str(DOCS / FIGURES[1]["clean"]), width=Cm(15.5))
     p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.add_run("Versión del manual 1.2  ·  Aplicación 1.0.1").bold = True
+    p.add_run("Versión del manual 1.3  ·  Aplicación 1.0.2").bold = True
     paragraph(doc, "Documento en español. Las capturas usan FakePPK2 y son ilustrativas; no representan una medición física ni una calibración.")
 
     doc.add_page_break(); heading(doc, "", "Aviso legal y alcance", 1)
     paragraph(doc, "BattLab PPK2 es una aplicación independiente. PPK2 y Power Profiler Kit II son nombres de producto de Nordic Semiconductor. Este proyecto no está afiliado, patrocinado ni certificado por Nordic Semiconductor.")
     paragraph(doc, "La aplicación deriva de BattLab-One de Bluebird Labs LLC, distribuido bajo MIT. Se conserva la atribución indicada por el proyecto original y la licencia completa se encuentra en el archivo LICENSE junto al código.")
-    paragraph(doc, "Este manual explica el uso de la versión 1.0.1. La GUI y los resultados pueden cambiar en versiones posteriores. Las estimaciones sirven para comparar escenarios de consumo; no sustituyen pruebas de autonomía en el producto final.")
+    paragraph(doc, "Este manual explica el uso de la versión 1.0.2. La GUI y los resultados pueden cambiar en versiones posteriores. Las estimaciones sirven para comparar escenarios de consumo; no sustituyen pruebas de autonomía en el producto final.")
     heading(doc, "", "Índice", 1); add_toc(doc)
 
     # 1
@@ -287,15 +287,15 @@ def build():
         for c, txt in zip(cells, row): set_cell_text(c, txt)
     paragraph(doc, "Como referencia del fabricante, PPK2 especifica exactitudes medias de ±10 % en varios rangos hasta 50 mA y ±15 % entre 50 y 1000 mA, más offsets por rango. Consulta la tabla vigente del fabricante para el rango concreto. Esta prueba es funcional, no una calibración ni un certificado metrológico.")
     p = doc.add_paragraph(); hyperlink(p, "Nordic Semiconductor: Measurement accuracy", "https://docs.nordicsemi.com/r/bundle/ug_ppk2/page/ug/ppk/ppk_measure_accuracy.html")
-    heading(doc, "9.1", "Ganancias del PPK2", 2)
-    paragraph(doc, "Conectá el PPK2 y detené las capturas o barridos. Abrí Calibración junto a Ayuda. Los cinco controles corresponden a los rangos de corriente del instrumento. Pulsá Leer configuración para solicitar las ganancias UG0 a UG4 del dispositivo y cargarlas en los controles.")
+    heading(doc, "9.1", "Ganancias de la sesión", 2)
+    paragraph(doc, "Abrí Calibración junto a Ayuda. Los cinco controles corresponden a los rangos de corriente y admiten factores entre 0,9 y 1,1. Editá los valores y pulsá Aplicar sesión. Los factores se aplican en la conversión de capturas nuevas, sin enviarse al PPK2.")
     figure(doc, 31, width=10.5)
-    paragraph(doc, "Podés editar los valores o restablecerlos a 1,0000. Los cambios se envían al instrumento únicamente al pulsar Enviar al PPK2. Volvé a pulsar Leer configuración para verificar los valores informados.")
+    paragraph(doc, "Restablecer prepara factores unitarios. Aplicar sesión confirma los cambios. Los factores se conservan al reconectar durante la misma sesión y vuelven a 1 al reiniciar la aplicación.")
     figure(doc, 32, width=10.5)
     heading(doc, "9.2", "Proponer una ganancia con una resistencia", 2)
     paragraph(doc, "Con una carga resistiva estable, activá la salida e ingresá la resistencia real en ohmios y la tensión medida en sus bornes. Medir y proponer factor toma muestras e identifica el rango dominante. Si mezcla rangos, cambiá la carga o tensión y repetí. La propuesta se calcula como ganancia actual × (V/R) / corriente leída, con unidades compatibles.")
     figure(doc, 33, width=10.5)
-    paragraph(doc, "Revisá el factor antes de enviarlo. Usá una referencia independiente adecuada y repetí para cada rango. La figura muestra una simulación de 100 kΩ a 3,7 V. Para comprobar persistencia, leé la configuración, apagá y encendé el PPK2, reconectá y volvé a leer. La persistencia depende del firmware y no se garantiza. Este ajuste no constituye una calibración metrológica certificada.")
+    paragraph(doc, "Revisá el factor antes de aplicarlo. Usá una referencia independiente adecuada y repetí para cada rango. La figura muestra una simulación de 100 kΩ a 3,7 V. El intervalo de ajuste no certifica la exactitud del instrumento. Este ajuste no constituye una calibración metrológica certificada.")
 
     # 10
     start_section(doc, "10.", "Interfaz, apariencia y ayuda", "reconocerás la barra superior, el panel Acerca de y la diferencia entre los temas disponibles.")

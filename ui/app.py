@@ -2841,8 +2841,8 @@ class BattLabApp(ctk.CTk):
         gains = validate_gains(gains)
         if self._busy or self.sweep_busy:
             raise RuntimeError("Stop measurement first." if self.lang == "en" else "Detené la medición primero.")
-        self.ppk2.set_user_gains(gains)
-        self._set_status("Gains sent to PPK2. Read configuration to verify." if self.lang == "en" else "Ganancias enviadas al PPK2. Leé la configuración para verificar.")
+        self.ppk2.set_session_gains(gains)
+        self._set_status("Session gains applied." if self.lang == "en" else "Ganancias aplicadas a la sesión.")
 
     def _close_about_window(self):
         win = self._about_window

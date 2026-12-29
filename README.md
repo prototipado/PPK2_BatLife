@@ -85,19 +85,17 @@ El [análisis de ensayos](test/analisis.md) reúne los barridos con cargas resis
 
 Para regenerar el informe y las gráficas, ejecutá `python test/generar_analisis.py`.
 
-## Calibración de ganancias del PPK2
+## Calibración de ganancias por sesión
 
-El botón **Calibración**, junto a **Ayuda**, permite ajustar las cinco ganancias de usuario del instrumento. **Enviar al PPK2** envía los factores mediante el comando `0x25` por rango. **Leer configuración** solicita los metadatos del dispositivo y muestra sus ganancias UG0–UG4. No se recuperan factores de archivos locales al conectar.
+El botón **Calibración**, junto a **Ayuda**, permite ajustar cinco multiplicadores de corriente entre 0,9 y 1,1. **Aplicar sesión** los activa en la conversión de las capturas nuevas. Battlab no envía ganancias al PPK2. Los valores se conservan al reconectar durante la misma sesión y vuelven a 1 al reiniciar la aplicación.
 
-Para comprobar la persistencia, enviá los factores, leé la configuración, apagá y encendé el PPK2, reconectalo y volvé a leerla. La persistencia depende del firmware. Si faltan ganancias en los metadatos, la lectura informa el error.
+Para proponer un factor, conectá una resistencia estable, habilitá la salida e ingresá su resistencia real y la tensión medida en sus bornes. **Medir y proponer factor** identifica el rango dominante y calcula `ganancia_nueva = ganancia_actual × (V/R) / I_leída`. Revisá la propuesta y pulsá **Aplicar sesión**. Si aparecen varios rangos, elegí otra carga o tensión. Repetí con cargas adecuadas y verificá con referencias independientes.
 
-Para proponer un factor, conectá una resistencia estable, habilitá la salida e ingresá su resistencia real y la tensión medida en sus bornes. **Medir y proponer factor** identifica el rango dominante y calcula `ganancia_nueva = ganancia_actual × (V/R) / I_leída`. Revisá la propuesta antes de enviarla. Si aparecen varios rangos, elegí otra carga o tensión. Repetí con cargas adecuadas para los cinco rangos y verificá con referencias independientes.
-
-**Restablecer** prepara factores unitarios sin enviarlos. Los resultados ya capturados conservan sus valores originales. Esta función requiere validar la exactitud con referencias independientes.
+**Restablecer** prepara factores unitarios. Pulsá **Aplicar sesión** para activarlos. Los resultados ya capturados conservan sus valores originales. El intervalo de ajuste es una decisión de la interfaz y no certifica la exactitud del instrumento.
 
 ## Manual de usuario
 
-Disponible en [PDF](docs/Manual_BattLab-PPK2_v1.0.1.pdf) y [Word editable](docs/Manual_BattLab-PPK2_v1.0.1.docx). Incluye la ventana de calibración, la lectura de ganancias y un ejemplo con resistencia simulada.
+Disponible en [PDF](docs/Manual_BattLab-PPK2_v1.0.2.pdf) y [Word editable](docs/Manual_BattLab-PPK2_v1.0.2.docx). Incluye la ventana de calibración, los ajustes de sesión y un ejemplo con resistencia simulada.
 
 Para actualizar las capturas de calibración desde un escritorio Windows interactivo, ejecutá `python docs/capture_calibration.py`. Para regenerar el manual a partir de las figuras existentes, ejecutá `python docs/build_manual.py`. Se requieren `python-docx`, Pillow y LibreOffice para la generación del PDF.
 

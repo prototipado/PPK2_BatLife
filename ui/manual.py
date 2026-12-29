@@ -35,8 +35,8 @@ SOURCE = {
 }
 
 CALIBRATION_CAPTIONS = {
-    31: "Ventana de calibración de ganancias del PPK2",
-    32: "Configuración de ganancias leída del dispositivo simulado",
+    31: "Ventana de ganancias de la sesión",
+    32: "Ganancias aplicadas a la sesión",
     33: "Propuesta de ganancia con una referencia resistiva simulada",
 }
 

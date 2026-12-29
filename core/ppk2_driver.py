@@ -27,8 +27,7 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
-from .calibration import RangeCalibration, parse_user_gains, validate_gains
-import struct
+from .calibration import RangeCalibration
 
 
 SAMPLE_RATE_HZ = 100_000
@@ -62,14 +61,9 @@ class BasePPK2:
     def get_modifiers(self) -> bool:
         return True
 
-    def read_user_gains(self):
-        if not self.is_connected():
-            raise PPK2Error("PPK2 no conectado.")
-        return self.calibration.gains
-
-    def set_user_gains(self, gains):
-        if not self.is_connected() or self._measuring:
-            raise PPK2Error("Conectá el PPK2 y detené la captura.")
+    def set_session_gains(self, gains):
+        if self._measuring:
+            raise PPK2Error("Detené la captura antes de cambiar ganancias.")
         self.calibration.set_gains(gains)
 
     def set_io_logger(self, callback) -> None:
@@ -142,7 +136,7 @@ class PPK2Hardware(BasePPK2):
             0x01: "TRIGGER_SET", 0x02: "AVG_NUM_SET",
             0x06: "AVERAGE_START", 0x07: "AVERAGE_STOP",
             0x0C: "DUT_POWER", 0x0D: "REGULATOR_SET",
-            0x11: "SET_POWER_MODE", 0x19: "GET_META_DATA", 0x25: "SET_USER_GAINS",
+            0x11: "SET_POWER_MODE", 0x19: "GET_META_DATA",
         }
         code = command[0] if command else -1
         label = commands.get(code, "COMANDO")
@@ -232,15 +226,22 @@ class PPK2Hardware(BasePPK2):
             # currents).  Ignore non-text bytes and retry a few times.
             def robust_read_metadata():
                 self._last_metadata = None
-                for _ in range(5):
-                    raw = api.ser.read(api.ser.in_waiting)
-                    time.sleep(0.1)
-                    if not raw or b"Calibrated" not in raw:
-                        continue
-                    text = raw.decode("utf-8", errors="ignore")
-                    if "END" in text and "Calibrated:" in text:
-                        self._last_metadata = text
-                        return text
+                raw = bytearray()
+                deadline = time.monotonic() + 1.5
+                while time.monotonic() < deadline:
+                    waiting = api.ser.in_waiting
+                    if waiting:
+                        raw.extend(api.ser.read(waiting))
+                        start = raw.find(b"Calibrated:")
+                        if start >= 0:
+                            end = raw.find(b"\nEND", start)
+                            if end >= 0:
+                                text = raw[start:end + 4].decode("utf-8", errors="replace")
+                                self._last_metadata = text
+                                return text
+                        if len(raw) > 65536:
+                            del raw[:-8192]
+                    time.sleep(0.02)
                 return None
 
             api._read_metadata = robust_read_metadata
@@ -260,19 +261,20 @@ class PPK2Hardware(BasePPK2):
             # connection, so keep the library defaults and continue.
             try:
                 ok = self._api.get_modifiers()
-                if ok:
-                    self.calibration.set_gains(parse_user_gains(self._last_metadata))
                 self._log_io("INFO", f"Metadatos de calibración: {'OK' if ok else 'incompletos'}")
             except Exception as exc:
                 ok = None
                 self._log_io("WARN", f"Metadatos no disponibles ({type(exc).__name__}: {exc}); "
                                      "se usan calibraciones por defecto.")
-            # ppk2-api already applies UG in its conversion. Only collect statistics here.
+            # Keep the library's user multiplier neutral, including after partial metadata.
+            if hasattr(self._api, "modifiers"):
+                self._api.modifiers["UG"] = {str(i): 1.0 for i in range(5)}
+            # Factory conversion uses neutral UG; apply session gains once in the host.
             original_adc_result = getattr(api, "get_adc_result", None)
             if callable(original_adc_result):
                 def calibrated_adc_result(current_range, adc_value):
                     current_a = original_adc_result(current_range, adc_value)
-                    return self.calibration.observe(current_range, current_a)
+                    return self.calibration.apply(current_range, current_a)
 
                 api.get_adc_result = calibrated_adc_result
         except Exception as e:
@@ -334,37 +336,10 @@ class PPK2Hardware(BasePPK2):
                 self._log_io("WARN", f"Metadatos no disponibles ({type(exc).__name__}: {exc}); "
                                      "se usan calibraciones por defecto.")
                 return False
+            finally:
+                if hasattr(self._api, "modifiers"):
+                    self._api.modifiers["UG"] = {str(i): 1.0 for i in range(5)}
             return bool(r) if r is not None else False
-
-    def read_user_gains(self):
-        with self._io_lock:
-            self._require()
-            if self._measuring:
-                raise PPK2Error("Detené la captura antes de leer la configuración.")
-            try:
-                self._api._write_serial((0x19,))
-                metadata = self._api._read_metadata()
-                gains = parse_user_gains(metadata)
-                self._api._parse_metadata(metadata)
-                self.calibration.set_gains(gains)
-                return gains
-            except Exception as exc:
-                raise PPK2Error(f"No se pudieron leer las ganancias del PPK2: {exc}") from exc
-
-    def set_user_gains(self, gains):
-        gains = validate_gains(gains)
-        with self._io_lock:
-            self._require()
-            if self._measuring:
-                raise PPK2Error("Detené la captura antes de enviar ganancias.")
-            try:
-                for index, gain in enumerate(gains):
-                    encoded = struct.pack("<f", gain)
-                    self._api._write_serial((0x25, index, *encoded))
-                    self._api.modifiers["UG"][str(index)] = struct.unpack("<f", encoded)[0]
-                self.calibration.set_gains(gains)
-            except Exception as exc:
-                raise PPK2Error(f"Envío incompleto. Leé la configuración antes de continuar: {exc}") from exc
 
     def use_source_meter(self) -> None:
         with self._io_lock:

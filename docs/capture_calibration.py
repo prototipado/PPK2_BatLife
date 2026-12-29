@@ -39,7 +39,8 @@ def snapshot(number):
 def capture():
     try:
         snapshot(31)
-        app._calibration_window.read_config()
+        app._calibration_window.values[3].set(1.05)
+        app._calibration_window.save()
         app.after(700, finish)
     except Exception as exc:
         errors.append(exc)

@@ -223,14 +223,14 @@
   },
   {
     "number": 31,
-    "caption": "Ventana de calibración de ganancias del PPK2",
+    "caption": "Ventana de ganancias de la sesión",
     "section": "Interfaz y operaciones",
     "clean": "img/fig_31.png",
     "annotated": "img/fig_31_anotada.png"
   },
   {
     "number": 32,
-    "caption": "Configuración de ganancias leída del dispositivo simulado",
+    "caption": "Ganancias aplicadas a la sesión",
     "section": "Interfaz y operaciones",
     "clean": "img/fig_32.png",
     "annotated": "img/fig_32_anotada.png"

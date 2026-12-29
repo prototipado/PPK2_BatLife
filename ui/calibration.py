@@ -27,13 +27,13 @@ class CalibrationWindow(ctk.CTkToplevel):
         body = ctk.CTkFrame(self)
         body.pack(fill="both", expand=True, padx=12, pady=12)
         body.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(body, text=self.tr("Ganancias del PPK2",
-                                        "PPK2 gains"),
+        ctk.CTkLabel(body, text=self.tr("Ganancias de la sesión",
+                                        "Session gains"),
                      font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, columnspan=3, pady=6)
         for i, label in enumerate(("R1 · 0.1–50 µA", "R2 · 50–500 µA",
                                    "R3 · 0.5–5 mA", "R4 · 5–50 mA", "R5 · 50 mA–1 A")):
             ctk.CTkLabel(body, text=label, width=108, anchor="w").grid(row=i+1, column=0, padx=6)
-            ctk.CTkSlider(body, from_=0.5, to=1.5, number_of_steps=100,
+            ctk.CTkSlider(body, from_=0.9, to=1.1, number_of_steps=100,
                           variable=self.values[i]).grid(row=i+1, column=1, sticky="ew", padx=8, pady=7)
             entry = ctk.CTkEntry(body, width=74)
             entry.insert(0, f"{gains[i]:.4f}")
@@ -54,8 +54,8 @@ class CalibrationWindow(ctk.CTkToplevel):
         self.voltage = ctk.CTkEntry(body, placeholder_text="3.7")
         self.voltage.grid(row=8, column=1, sticky="ew", padx=8, pady=4)
         self.note = ctk.CTkLabel(body, text=self.tr(
-            "Usá una carga estable e ingresá la tensión medida en sus bornes. La persistencia tras apagar depende del firmware. Leé la configuración al reconectar.",
-            "Use a stable load and enter the voltage measured across it. Persistence after power off depends on firmware. Read configuration after reconnecting."),
+            "Los factores se aplican a las capturas durante esta sesión. Para medir una referencia, usá una carga estable e ingresá la tensión medida en sus bornes.",
+            "Factors apply to captures in this session. For a reference measurement, use a stable load and enter the voltage across it."),
             wraplength=435, justify="left")
         self.note.grid(row=9, column=0, columnspan=3, padx=8, pady=6)
         self.measure = ctk.CTkButton(body, text=self.tr("Medir y proponer factor", "Measure and propose gain"),
@@ -69,8 +69,7 @@ class CalibrationWindow(ctk.CTkToplevel):
         buttons = ctk.CTkFrame(body, fg_color="transparent")
         buttons.grid(row=12, column=0, columnspan=3, pady=8)
         for label, command in ((self.tr("Restablecer", "Reset"), self.reset),
-                               (self.tr("Leer configuración", "Read configuration"), self.read_config),
-                               (self.tr("Enviar al PPK2", "Send to PPK2"), self.save),
+                               (self.tr("Aplicar sesión", "Apply to session"), self.save),
                                (self.tr("Cerrar", "Close"), self.close)):
             ctk.CTkButton(buttons, text=label, width=110, command=command).pack(side="left", padx=3)
         self.grab_set()
@@ -83,7 +82,7 @@ class CalibrationWindow(ctk.CTkToplevel):
     def _read_entry(self, n):
         try:
             value = float(self.entries[n].get().replace(",", "."))
-            if not 0.5 <= value <= 1.5:
+            if not 0.9 <= value <= 1.1:
                 raise ValueError()
             self.values[n].set(value)
         except ValueError:
@@ -103,20 +102,7 @@ class CalibrationWindow(ctk.CTkToplevel):
         except (ValueError, OSError, RuntimeError) as exc:
             messagebox.showerror(self.title(), str(exc), parent=self)
             return
-        self.status.configure(text=self.tr("Enviado. Leé la configuración para verificar.",
-                                           "Sent. Read configuration to verify."))
-
-    def read_config(self):
-        if self.busy:
-            return
-        try:
-            gains = self.app.ppk2.read_user_gains()
-            for var, gain in zip(self.values, gains):
-                var.set(gain)
-            self.status.configure(text=self.tr("Configuración leída del PPK2.",
-                                               "Configuration read from PPK2."))
-        except RuntimeError as exc:
-            self.status.configure(text=str(exc))
+        self.status.configure(text=self.tr("Ganancias aplicadas en esta sesión.", "Gains applied for this session."))
 
     def start_measure(self):
         if self.busy:
@@ -215,8 +201,8 @@ class CalibrationWindow(ctk.CTkToplevel):
             return
         self.values[n].set(gain)
         self.status.configure(text=details + "\n" + self.tr(
-            f"Factor propuesto: {gain:.4f}. Enviá al PPK2 para aplicarlo.",
-            f"Proposed gain: {gain:.4f}. Send to PPK2 to apply it."))
+            f"Factor propuesto: {gain:.4f}. Pulsá Aplicar sesión para usarlo.",
+            f"Proposed gain: {gain:.4f}. Apply to session to use it."))
 
     def close(self):
         if self.busy:
