@@ -2,7 +2,7 @@
 
 Aplicación de escritorio en Python para medir consumo eléctrico y estimar autonomía de batería usando un **Nordic Power Profiler Kit II (PPK2)**.
 
-Está basada en **BattLab-One** de Bluebird Labs (licencia MIT), conservando su modelo de perfiles SOC/OCV y capacidad efectiva, adaptado al PPK2 y con soporte para barridos de descarga.
+Está basada en [BattLab-One](https://github.com/petersdw1/Battlab-One) de Bluebird Labs (licencia MIT), conservando su modelo de perfiles SOC/OCV y capacidad efectiva, adaptado al PPK2 y con soporte para barridos de descarga.
 
 ## Aviso sobre el estado del proyecto
 
@@ -17,7 +17,7 @@ Antes de usar los resultados para tomar decisiones de diseño o estimar la auton
 - **Estimación de vida y Optimización**: calcula capacidad efectiva, corriente promedio ponderada y autonomía (horas/días), con columna *Optimizado* para probar escenarios sin volver a medir.
 - **Barrido de descarga**: configura voltaje de inicio y fin, velocidad objetivo en mV/s, paso máximo, captura y estabilización. Mide una corriente media por nivel e integra la autonomía por tramos de SOC. Prepara el estado del equipo antes de cada corrida y guarda los resultados para compararlos. También incluye búsqueda de *brownout*.
 - **Perfiles y exportación**: guardado/carga en JSON, comparación entre perfiles y exportación a CSV.
-- **Calibración de ganancias**: lectura y envío de cinco ganancias al PPK2, con propuesta basada en una referencia resistiva.
+- **Calibración de ganancias**: ajuste de cinco ganancias de sesión en Battlab, con propuesta basada en una referencia resistiva.
 - **Interfaz**: idioma **ESP / EN**, tema **Oscuro / Claro** y modo simulación (`--mock`) para usar sin hardware.
 
 ## Organización del repositorio
@@ -81,7 +81,7 @@ python -m pytest -q
 
 ### Ensayos de banco
 
-El [análisis de ensayos](test/analisis.md) reúne los barridos con cargas resistivas y el registro del gauge durante una prueba de protección por bajo voltaje. Incluye gráficas de error, resistencia aparente, tensión y corriente, además del evento UVP.
+El [análisis de ensayos](test/analisis.md) reúne los barridos con cargas resistivas de [test/test_rload](test/test_rload/) y el registro del gauge de [test/test_lipo](test/test_lipo/) durante una prueba de protección por bajo voltaje. Incluye gráficas de error, resistencia aparente, tensión y corriente, además del evento UVP.
 
 Para regenerar el informe y las gráficas, ejecutá `python test/generar_analisis.py`.
 

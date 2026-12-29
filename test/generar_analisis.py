@@ -51,7 +51,7 @@ def main():
     results = []
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
     for name, resistance in RESISTORS.items():
-        folder = ROOT / name
+        folder = ROOT / "test_rload" / name
         rows = read_csv(folder / "barrido_descarga.csv")
         data = json.loads((folder / "barrido_descarga.json").read_text(encoding="utf8"))
         v = np.array([float(r["voltage_mv"]) / 1000 for r in rows])
