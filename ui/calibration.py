@@ -215,8 +215,8 @@ class CalibrationWindow(ctk.CTkToplevel):
             return
         self.values[n].set(gain)
         self.status.configure(text=details + "\n" + self.tr(
-            f"Factor propuesto: {gain:.4f}. Guardá para aplicarlo.",
-            f"Proposed gain: {gain:.4f}. Save to apply it."))
+            f"Factor propuesto: {gain:.4f}. Enviá al PPK2 para aplicarlo.",
+            f"Proposed gain: {gain:.4f}. Send to PPK2 to apply it."))
 
     def close(self):
         if self.busy:

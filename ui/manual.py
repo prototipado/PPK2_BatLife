@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -30,6 +32,12 @@ SOURCE = {
     15: "10_what_if", 16: "11_comparar_perfiles", 17: "14_selector_quimica",
     24: "13_acerca_de", 25: "03_bateria_configurada",
     26: "08_resultados", 27: "08_resultados", 28: "08_resultados",
+}
+
+CALIBRATION_CAPTIONS = {
+    31: "Ventana de calibración de ganancias del PPK2",
+    32: "Configuración de ganancias leída del dispositivo simulado",
+    33: "Propuesta de ganancia con una referencia resistiva simulada",
 }
 
 
@@ -97,6 +105,16 @@ def run_manual(out_dir: str | Path | None = None, seed: int = 1234) -> Path:
         else:
             raise RuntimeError("No hay capturas completas de demo. Ejecuta --demo en un escritorio interactivo y vuelve a usar --manual.")
     diagram_entries = generate_manual_diagrams(out, soc_profiles_dir() / "LiIon.csv")
+    if can_grab:
+        subprocess.run([sys.executable, str(root / "docs" / "capture_calibration.py"),
+                        "--out", str(out)], check=True)
+    else:
+        for n in CALIBRATION_CAPTIONS:
+            for suffix in ("", "_anotada"):
+                source = root / "docs" / "img" / f"fig_{n}{suffix}.png"
+                dest = out / source.name
+                if source.resolve() != dest.resolve():
+                    shutil.copyfile(source, dest)
     for number, source_name in SOURCE.items():
         source = by_key.get(("dark", source_name))
         if source is None or not source.exists():
@@ -130,6 +148,9 @@ def run_manual(out_dir: str | Path | None = None, seed: int = 1234) -> Path:
     for n, caption in CAPTIONS.items():
         rows.append({"number": n, "caption": caption, "section": "Interfaz y operaciones",
                      "clean": f"img/fig_{n:02d}.png", "annotated": f"img/fig_{n:02d}_anotada.png"})
+    for n, caption in CALIBRATION_CAPTIONS.items():
+        rows.append({"number": n, "caption": caption, "section": "Interfaz y operaciones",
+                     "clean": f"img/fig_{n}.png", "annotated": f"img/fig_{n}_anotada.png"})
     for n, entry in diagram_entries.items():
         rows.append({"number": n, "caption": {
             2: "Conexión entre PC, PPK2 y dispositivo bajo prueba", 3: "PPK2: completar con fotografía del equipo real",

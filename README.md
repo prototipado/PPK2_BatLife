@@ -17,6 +17,7 @@ Antes de usar los resultados para tomar decisiones de diseño o estimar la auton
 - **Estimación de vida y Optimización**: calcula capacidad efectiva, corriente promedio ponderada y autonomía (horas/días), con columna *Optimizado* para probar escenarios sin volver a medir.
 - **Barrido de descarga**: configura voltaje de inicio y fin, velocidad objetivo en mV/s, paso máximo, captura y estabilización. Mide una corriente media por nivel e integra la autonomía por tramos de SOC. Prepara el estado del equipo antes de cada corrida y guarda los resultados para compararlos. También incluye búsqueda de *brownout*.
 - **Perfiles y exportación**: guardado/carga en JSON, comparación entre perfiles y exportación a CSV.
+- **Calibración de ganancias**: lectura y envío de cinco ganancias al PPK2, con propuesta basada en una referencia resistiva.
 - **Interfaz**: idioma **ESP / EN**, tema **Oscuro / Claro** y modo simulación (`--mock`) para usar sin hardware.
 
 ## Organización del repositorio
@@ -94,6 +95,12 @@ Para proponer un factor, conectá una resistencia estable, habilitá la salida e
 
 **Restablecer** prepara factores unitarios sin enviarlos. Los resultados ya capturados conservan sus valores originales. Esta función requiere validar la exactitud con referencias independientes.
 
+## Manual de usuario
+
+Disponible en [PDF](docs/Manual_BattLab-PPK2_v1.0.1.pdf) y [Word editable](docs/Manual_BattLab-PPK2_v1.0.1.docx). Incluye la ventana de calibración, la lectura de ganancias y un ejemplo con resistencia simulada.
+
+Para actualizar las capturas de calibración desde un escritorio Windows interactivo, ejecutá `python docs/capture_calibration.py`. Para regenerar el manual a partir de las figuras existentes, ejecutá `python docs/build_manual.py`. Se requieren `python-docx`, Pillow y LibreOffice para la generación del PDF.
+
 ## Compilar el ejecutable (Windows)
 
 ```bat
@@ -110,8 +117,8 @@ El repositorio incluye el workflow [`.github/workflows/release.yml`](.github/wor
 3. Publica automáticamente `BattLab-PPK2-v<version>-win64.zip` como **GitHub Release** al crear un tag de versión (o manualmente desde la pestaña *Actions*):
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
 ## Licencia

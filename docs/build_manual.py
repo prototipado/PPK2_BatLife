@@ -22,8 +22,8 @@ from docx.shared import Cm, Inches, Pt, RGBColor
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 FIGURES = {f["number"]: f for f in json.loads((DOCS / "figures.yaml").read_text(encoding="utf-8"))}
-DOCX_OUT = DOCS / "Manual_BattLab-PPK2_v1.0.0.docx"
-PDF_OUT = DOCS / "Manual_BattLab-PPK2_v1.0.0.pdf"
+DOCX_OUT = DOCS / "Manual_BattLab-PPK2_v1.0.1.docx"
+PDF_OUT = DOCS / "Manual_BattLab-PPK2_v1.0.1.pdf"
 BLUE = "1776A8"
 GRAY = "59636E"
 
@@ -78,10 +78,10 @@ def add_toc(doc):
         ("3. Preparar batería y salida", "7", 0), ("4. Capturar consumo activo", "9", 0),
         ("5. Capturar consumo sleep", "11", 0), ("6. Resultados, optimización y perfiles", "13", 0),
         ("7. Exportar datos", "16", 0), ("8. Barrido de descarga", "17", 0),
-        ("9. Comprobar la medición", "20", 0), ("10. Interfaz, apariencia y ayuda", "21", 0),
-        ("11. Solución de problemas", "22", 0), ("12. Seguridad y buenas prácticas", "24", 0),
-        ("A. Cálculo de autonomía", "25", 0), ("B. Perfiles SOC/OCV", "26", 0),
-        ("C. Términos", "27", 0), ("D. Acerca de y referencias", "28", 0),
+        ("9. Comprobar la medición", "20", 0), ("10. Interfaz, apariencia y ayuda", "24", 0),
+        ("11. Solución de problemas", "25", 0), ("12. Seguridad y buenas prácticas", "27", 0),
+        ("A. Cálculo de autonomía", "28", 0), ("B. Perfiles SOC/OCV", "29", 0),
+        ("C. Términos", "30", 0), ("D. Acerca de y referencias", "31", 0),
     ]
     for title, page, indent in entries:
         p = doc.add_paragraph()
@@ -155,7 +155,7 @@ def build():
     header.runs[0].font.color.rgb = RGBColor.from_string(GRAY)
     footer = sec.footer.paragraphs[0]
     footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    footer.add_run("BattLab PPK2 v1.0.0  ·  Página ")
+    footer.add_run("BattLab PPK2 v1.0.1  ·  Página ")
     field(footer, "PAGE")
 
     # Cover
@@ -172,13 +172,13 @@ def build():
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.add_run().add_picture(str(DOCS / FIGURES[1]["clean"]), width=Cm(15.5))
     p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.add_run("Versión del manual 1.1  ·  Aplicación 1.0.0").bold = True
+    p.add_run("Versión del manual 1.2  ·  Aplicación 1.0.1").bold = True
     paragraph(doc, "Documento en español. Las capturas usan FakePPK2 y son ilustrativas; no representan una medición física ni una calibración.")
 
     doc.add_page_break(); heading(doc, "", "Aviso legal y alcance", 1)
     paragraph(doc, "BattLab PPK2 es una aplicación independiente. PPK2 y Power Profiler Kit II son nombres de producto de Nordic Semiconductor. Este proyecto no está afiliado, patrocinado ni certificado por Nordic Semiconductor.")
     paragraph(doc, "La aplicación deriva de BattLab-One de Bluebird Labs LLC, distribuido bajo MIT. Se conserva la atribución indicada por el proyecto original y la licencia completa se encuentra en el archivo LICENSE junto al código.")
-    paragraph(doc, "Este manual explica el uso de la versión 1.0.0. La GUI y los resultados pueden cambiar en versiones posteriores. Las estimaciones sirven para comparar escenarios de consumo; no sustituyen pruebas de autonomía en el producto final.")
+    paragraph(doc, "Este manual explica el uso de la versión 1.0.1. La GUI y los resultados pueden cambiar en versiones posteriores. Las estimaciones sirven para comparar escenarios de consumo; no sustituyen pruebas de autonomía en el producto final.")
     heading(doc, "", "Índice", 1); add_toc(doc)
 
     # 1
@@ -287,12 +287,21 @@ def build():
         for c, txt in zip(cells, row): set_cell_text(c, txt)
     paragraph(doc, "Como referencia del fabricante, PPK2 especifica exactitudes medias de ±10 % en varios rangos hasta 50 mA y ±15 % entre 50 y 1000 mA, más offsets por rango. Consulta la tabla vigente del fabricante para el rango concreto. Esta prueba es funcional, no una calibración ni un certificado metrológico.")
     p = doc.add_paragraph(); hyperlink(p, "Nordic Semiconductor: Measurement accuracy", "https://docs.nordicsemi.com/r/bundle/ug_ppk2/page/ug/ppk/ppk_measure_accuracy.html")
+    heading(doc, "9.1", "Ganancias del PPK2", 2)
+    paragraph(doc, "Conectá el PPK2 y detené las capturas o barridos. Abrí Calibración junto a Ayuda. Los cinco controles corresponden a los rangos de corriente del instrumento. Pulsá Leer configuración para solicitar las ganancias UG0 a UG4 del dispositivo y cargarlas en los controles.")
+    figure(doc, 31, width=10.5)
+    paragraph(doc, "Podés editar los valores o restablecerlos a 1,0000. Los cambios se envían al instrumento únicamente al pulsar Enviar al PPK2. Volvé a pulsar Leer configuración para verificar los valores informados.")
+    figure(doc, 32, width=10.5)
+    heading(doc, "9.2", "Proponer una ganancia con una resistencia", 2)
+    paragraph(doc, "Con una carga resistiva estable, activá la salida e ingresá la resistencia real en ohmios y la tensión medida en sus bornes. Medir y proponer factor toma muestras e identifica el rango dominante. Si mezcla rangos, cambiá la carga o tensión y repetí. La propuesta se calcula como ganancia actual × (V/R) / corriente leída, con unidades compatibles.")
+    figure(doc, 33, width=10.5)
+    paragraph(doc, "Revisá el factor antes de enviarlo. Usá una referencia independiente adecuada y repetí para cada rango. La figura muestra una simulación de 100 kΩ a 3,7 V. Para comprobar persistencia, leé la configuración, apagá y encendé el PPK2, reconectá y volvé a leer. La persistencia depende del firmware y no se garantiza. Este ajuste no constituye una calibración metrológica certificada.")
 
     # 10
     start_section(doc, "10.", "Interfaz, apariencia y ayuda", "reconocerás la barra superior, el panel Acerca de y la diferencia entre los temas disponibles.")
-    paragraph(doc, "La barra superior contiene el estado de conexión, puerto, controles Conectar/Desconectar, selector Source/ampere y Acerca de. Los textos de modo reflejan el nombre del modo del PPK2.")
+    paragraph(doc, "La barra superior contiene el estado de conexión, puerto, controles Conectar/Desconectar, selector Source/ampere, idioma, tema, Calibración, Ayuda y Acerca de. Los textos de modo reflejan el nombre del modo del PPK2.")
     figure(doc, 30, width=15.5)
-    paragraph(doc, "La apariencia oscuro/claro mostrada es ilustrativa. En la versión 1.0.0 el tema se establece al iniciar la aplicación; no hay un control de cambio de tema dentro de la ventana.")
+    paragraph(doc, "Usá el selector de tema de la barra superior para alternar entre Oscuro y Claro. La aplicación conserva la preferencia para el próximo inicio. Ayuda abre la guía de secciones y opciones.")
 
     # 11
     start_section(doc, "11.", "Solución de problemas", "identificarás los fallos habituales de conexión, captura y resultados.")
