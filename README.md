@@ -4,6 +4,12 @@ Aplicación de escritorio en Python para medir consumo eléctrico y estimar auto
 
 Está basada en **BattLab-One** de Bluebird Labs (licencia MIT), conservando su modelo de perfiles SOC/OCV y capacidad efectiva, adaptado al PPK2 y con soporte para barridos de descarga.
 
+## Aviso sobre el estado del proyecto
+
+**Este proyecto está en desarrollo.** Las funciones y los resultados de medición todavía requieren pruebas y validación con distintos equipos, cargas y condiciones de uso. Pueden existir errores, limitaciones y cambios en la interfaz o en los cálculos.
+
+Antes de usar los resultados para tomar decisiones de diseño o estimar la autonomía de un dispositivo, verifica las mediciones con instrumentos de referencia y revisa los parámetros utilizados. Queda trabajo pendiente de desarrollo, pruebas y documentación.
+
 ## Qué hace
 
 - **Control del PPK2**: modos **Source Meter** (el PPK2 alimenta al DUT entre `0,8 V` y `5,0 V`) y **Ampere Meter** (fuente externa).
@@ -71,6 +77,12 @@ python -m pytest -q
 - **Aislar el depurador / UART**: si el DUT comparte otra conexión a tierra con la PC (J-Link, UART, USB), parte de la corriente puede desviarse sin pasar por el PPK2.
 - **El PPK2 no mide `VOUT`**: el voltaje mostrado en la app es el *setpoint* enviado al regulador, no una lectura real. Bajo carga, la resistencia de los shunts internos y cables puede hacer que la tensión en el DUT sea menor que la configurada. Si necesitas precisión en tensión bajo carga, mídela en el DUT con un multímetro o usa el modo **Ampere Meter** con fuente externa.
 - **Perfiles SOC**: cualquier `.csv` colocado en `SOC_profiles/` (junto al `.exe` o en la raíz del repo) se carga automáticamente al iniciar.
+
+### Ensayos de banco
+
+El [análisis de ensayos](test/analisis.md) reúne los barridos con cargas resistivas y el registro del gauge durante una prueba de protección por bajo voltaje. Incluye gráficas de error, resistencia aparente, tensión y corriente, además del evento UVP.
+
+Para regenerar el informe y las gráficas, ejecutá `python test/generar_analisis.py`.
 
 ## Compilar el ejecutable (Windows)
 
