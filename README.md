@@ -77,7 +77,7 @@ python -m pytest -q
 - **Sin selector de shunt**: el PPK2 cambia de rango automáticamente.
 - **Aislar el depurador / UART**: si el DUT comparte otra conexión a tierra con la PC (J-Link, UART, USB), parte de la corriente puede desviarse sin pasar por el PPK2.
 - **El PPK2 no mide `VOUT`**: el voltaje mostrado en la app es el *setpoint* enviado al regulador, no una lectura real. Bajo carga, la resistencia de los shunts internos y cables puede hacer que la tensión en el DUT sea menor que la configurada. Si necesitas precisión en tensión bajo carga, mídela en el DUT con un multímetro o usa el modo **Ampere Meter** con fuente externa.
-- **Perfiles SOC**: cualquier `.csv` colocado en `SOC_profiles/` (junto al `.exe` o en la raíz del repo) se carga automáticamente al iniciar.
+- **Perfiles SOC**: cualquier `.csv` colocado en `SOC_profiles/` (junto al `.exe` o en la raíz del repo) se carga automáticamente al iniciar. Al cambiar el perfil en la GUI, la capacidad (tomada de la cabecera `Capacity=`), el voltaje de corte, el voltaje de salida y el rango de barrido se recalculan a partir de la curva OCV y la tecnología del archivo; los perfiles con sufijo `_2`/`_3` ya incluyen la curva escalada en serie y dejan Celdas en 1.
 
 ### Ensayos de banco
 

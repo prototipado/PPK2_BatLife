@@ -209,7 +209,7 @@ def build():
     # 3
     start_section(doc, "3.", "Preparar batería y salida", "habrás definido el modelo de batería y la tensión segura para el DUT.")
     paragraph(doc, "Completa el Paso 1 antes de encender la salida. Los campos tienen unidades explícitas; revisa el número de celdas y el voltaje de corte para que coincidan con el pack real.")
-    bullet(doc, "Química (perfil SOC): elige el CSV cuya curva de voltaje representa la batería.")
+    bullet(doc, "Química (perfil SOC): elige el CSV cuya curva de voltaje representa la batería. Al cambiarlo, la app ajusta automáticamente la capacidad (cabecera Capacity del CSV), el corte, el voltaje de salida y el rango de barrido según la curva OCV y la tecnología del perfil; después puedes editar esos valores a mano.")
     bullet(doc, "Capacidad (mAh): introduce capacidad nominal o efectiva según el escenario que quieras modelar.")
     bullet(doc, "Celdas: número en serie; Celdas en paralelo: número de ramas en paralelo.")
     bullet(doc, "Corte DUT (V): tensión mínima del modelo para dejar de contabilizar capacidad utilizable.")

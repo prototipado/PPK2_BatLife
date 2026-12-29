@@ -23,6 +23,7 @@ from core.battery import (
     effective_capacity_mah,
     list_soc_profiles,
     load_soc_profile,
+    profile_defaults,
     soc_at_cutoff,
 )
 from core.capture import CaptureConfig, CaptureThread, band_stats, compute_stats, decimate_minmax
@@ -366,6 +367,7 @@ class BattLabApp(ctk.CTk):
 
         self._build_ui()
         self._load_soc_profiles()
+        self._apply_profile_defaults()
         self._set_defaults()
         self._refresh_ports()
         self._poll_queue()
@@ -793,6 +795,9 @@ class BattLabApp(ctk.CTk):
                                           command=lambda _: self._on_profile_change(),
                                           **self.combo_kw)
         self._row(body, STR["chemistry"], self.chem_combo, 0)
+        ToolTip(self.chem_combo,
+                "Al cambiar el perfil se ajustan capacidad, corte, voltaje de salida y rango de barrido según la curva OCV y la tecnología del CSV. Después puedes editarlos manualmente.",
+                c)
 
         self.capacity_var = ctk.StringVar(value="2600")
         self.capacity_entry = ctk.CTkEntry(body, textvariable=self.capacity_var, **self.entry_kw)
@@ -802,7 +807,7 @@ class BattLabApp(ctk.CTk):
 
         self.cells_var = ctk.StringVar(value="1")
         self.cells_combo = ctk.CTkComboBox(body, variable=self.cells_var, values=["1", "2", "3", "4"],
-                                           width=80, command=lambda _: self._on_profile_change(),
+                                           width=80, command=lambda _: self._on_battery_setting_changed(),
                                            **self.combo_kw)
         self._row(body, STR["cells"], self.cells_combo, 2)
 
@@ -1871,10 +1876,59 @@ class BattLabApp(ctk.CTk):
             messagebox.showerror("Salida DUT", str(e))
 
     # ---------------- SOC chart -----------------
+    @staticmethod
+    def _fmt_profile_number(value: float, decimals: int = 2) -> str:
+        text = f"{float(value):.{decimals}f}"
+        if "." in text:
+            text = text.rstrip("0")
+            if text.endswith("."):
+                text += "0"
+        return text
+
+    def _set_vout_value(self, value: str):
+        value = str(value).strip()
+        if not value:
+            return
+        values = [str(v) for v in self.vout_combo.cget("values")]
+        if value not in values:
+            try:
+                values.append(value)
+                values.sort(key=lambda v: float(v))
+                self.vout_combo.configure(values=values)
+            except ValueError:
+                pass
+        self.vout_var.set(value)
+
+    def _apply_profile_defaults(self):
+        """Fill battery fields from the selected CSV curve and chemistry."""
+        path = self._current_profile_path()
+        if path is None:
+            return None
+        try:
+            defaults = profile_defaults(load_soc_profile(path), path.name)
+        except Exception as e:
+            self._set_status(f"Error perfil: {e}")
+            return None
+        if defaults.capacity_mah is not None:
+            self.capacity_var.set(
+                f"{defaults.capacity_mah:.1f}".rstrip("0").rstrip("."))
+        # Shipped _2/_3 profiles already carry the series-scaled OCV curve;
+        # keep series cells at 1 so the sweep does not multiply it twice.
+        self.cells_var.set("1")
+        self.cutoff_var.set(self._fmt_profile_number(defaults.cutoff_v))
+        self._set_vout_value(self._fmt_profile_number(defaults.nominal_v))
+        self.sweep_start_var.set(self._fmt_profile_number(defaults.sweep_start_v))
+        self.sweep_end_var.set(self._fmt_profile_number(defaults.sweep_end_v))
+        return defaults
+
     def _on_profile_change(self):
         self._clear_status()
+        defaults = self._apply_profile_defaults()
         self._update_soc_chart()
         self._recalc_if_captured()
+        if defaults is not None:
+            self._set_status(STR["profile_defaults_applied"].format(
+                name=self.chem_var.get(), tech=defaults.technology))
 
     def _on_battery_setting_changed(self):
         self._update_soc_chart()
@@ -2583,6 +2637,21 @@ class BattLabApp(ctk.CTk):
                 ),
                 "trigger_ma": self._float(self.trigger_ma_var.get(), 1.0),
             },
+            "sweep_settings": {
+                "start_v": self._float(self.sweep_start_var.get(), 4.2),
+                "end_v": self._float(self.sweep_end_var.get(), 3.2),
+                "speed_mv_s": self._float(self.sweep_speed_var.get(), 5.0),
+                "max_step_mv": self._float(self.sweep_step_var.get(), 25.0),
+                "capture_s": self._float(self.sweep_capture_var.get(), 1.0),
+                "settle_s": self._float(self.sweep_settle_var.get(), 2.0),
+                "settle_auto": bool(self.sweep_settle_auto_var.get()),
+                "settle_max_s": self._float(self.sweep_settle_max_var.get(), 10.0),
+                "drop_criterion": self._drop_key(),
+                "restart_each_step": bool(self.sweep_restart_var.get()),
+                "brownout_step_mv": self._float(self.brownout_step_var.get(), 50.0),
+                "brownout_pause_s": self._float(self.brownout_pause_var.get(), 3.0),
+                "brownout_drop_ratio": self._float(self.brownout_drop_var.get(), 0.5),
+            },
             "captured": {k: gcap(k) for k in self.res_rows.keys()},
             "optimized": {k: gopt(k) for k in self.res_rows.keys()},
             "stats": {
@@ -2672,7 +2741,7 @@ class BattLabApp(ctk.CTk):
             if "dut_cutoff_v" in b:
                 self.cutoff_var.set(str(b["dut_cutoff_v"]))
             if "source_voltage_v" in b:
-                self.vout_var.set(str(b["source_voltage_v"]))
+                self._set_vout_value(str(b["source_voltage_v"]))
         cs = data.get("capture_settings", {})
         if cs:
             if "active_duration_s" in cs:
@@ -2690,6 +2759,40 @@ class BattLabApp(ctk.CTk):
                 self._on_trigger_source_change()
             if "trigger_ma" in cs:
                 self.trigger_ma_var.set(str(cs["trigger_ma"]))
+        ss = data.get("sweep_settings", {})
+        if ss:
+            numeric = (
+                ("start_v", self.sweep_start_var),
+                ("end_v", self.sweep_end_var),
+                ("speed_mv_s", self.sweep_speed_var),
+                ("max_step_mv", self.sweep_step_var),
+                ("capture_s", self.sweep_capture_var),
+                ("settle_s", self.sweep_settle_var),
+                ("settle_max_s", self.sweep_settle_max_var),
+                ("brownout_step_mv", self.brownout_step_var),
+                ("brownout_pause_s", self.brownout_pause_var),
+                ("brownout_drop_ratio", self.brownout_drop_var),
+            )
+            for key, variable in numeric:
+                if key in ss:
+                    num = parse_num(ss[key])
+                    if num is not None:
+                        if key in ("start_v", "end_v"):
+                            variable.set(self._fmt_profile_number(num))
+                        else:
+                            variable.set(f"{num:g}")
+            if "settle_auto" in ss:
+                self.sweep_settle_auto_var.set(bool(ss["settle_auto"]))
+            if "restart_each_step" in ss:
+                self.sweep_restart_var.set(bool(ss["restart_each_step"]))
+            if "drop_criterion" in ss:
+                labels = {
+                    "peak": STR["sweep_drop_peak"],
+                    "average": STR["sweep_drop_avg"],
+                    "none": STR["sweep_drop_none"],
+                }
+                self.sweep_drop_var.set(labels.get(
+                    str(ss["drop_criterion"]).lower(), STR["sweep_drop_peak"]))
         cap = data.get("captured", {})
         for k, v in cap.items():
             if k in self.res_rows:
