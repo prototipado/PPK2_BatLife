@@ -27,8 +27,8 @@ class CalibrationWindow(ctk.CTkToplevel):
         body = ctk.CTkFrame(self)
         body.pack(fill="both", expand=True, padx=12, pady=12)
         body.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(body, text=self.tr("Factores locales sobre la lectura del PPK2",
-                                        "Local multipliers on PPK2 readings"),
+        ctk.CTkLabel(body, text=self.tr("Ganancias del PPK2",
+                                        "PPK2 gains"),
                      font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, columnspan=3, pady=6)
         for i, label in enumerate(("R1 · 0.1–50 µA", "R2 · 50–500 µA",
                                    "R3 · 0.5–5 mA", "R4 · 5–50 mA", "R5 · 50 mA–1 A")):
@@ -54,8 +54,8 @@ class CalibrationWindow(ctk.CTkToplevel):
         self.voltage = ctk.CTkEntry(body, placeholder_text="3.7")
         self.voltage.grid(row=8, column=1, sticky="ew", padx=8, pady=4)
         self.note = ctk.CTkLabel(body, text=self.tr(
-            "Usá una carga estable con la salida activa. Ingresá la tensión medida en sus bornes. Los factores son locales y se aplican a todas las unidades PPK2.",
-            "Use a stable load with output enabled. Enter the voltage measured across it. Local gains apply to all PPK2 units."),
+            "Usá una carga estable e ingresá la tensión medida en sus bornes. La persistencia tras apagar depende del firmware. Leé la configuración al reconectar.",
+            "Use a stable load and enter the voltage measured across it. Persistence after power off depends on firmware. Read configuration after reconnecting."),
             wraplength=435, justify="left")
         self.note.grid(row=9, column=0, columnspan=3, padx=8, pady=6)
         self.measure = ctk.CTkButton(body, text=self.tr("Medir y proponer factor", "Measure and propose gain"),
@@ -69,7 +69,8 @@ class CalibrationWindow(ctk.CTkToplevel):
         buttons = ctk.CTkFrame(body, fg_color="transparent")
         buttons.grid(row=12, column=0, columnspan=3, pady=8)
         for label, command in ((self.tr("Restablecer", "Reset"), self.reset),
-                               (self.tr("Aplicar y guardar", "Apply and save"), self.save),
+                               (self.tr("Leer configuración", "Read configuration"), self.read_config),
+                               (self.tr("Enviar al PPK2", "Send to PPK2"), self.save),
                                (self.tr("Cerrar", "Close"), self.close)):
             ctk.CTkButton(buttons, text=label, width=110, command=command).pack(side="left", padx=3)
         self.grab_set()
@@ -99,10 +100,23 @@ class CalibrationWindow(ctk.CTkToplevel):
         try:
             gains = validate_gains(float(e.get().replace(",", ".")) for e in self.entries)
             self.on_apply(gains)
-        except (ValueError, OSError) as exc:
+        except (ValueError, OSError, RuntimeError) as exc:
             messagebox.showerror(self.title(), str(exc), parent=self)
             return
-        self.close()
+        self.status.configure(text=self.tr("Enviado. Leé la configuración para verificar.",
+                                           "Sent. Read configuration to verify."))
+
+    def read_config(self):
+        if self.busy:
+            return
+        try:
+            gains = self.app.ppk2.read_user_gains()
+            for var, gain in zip(self.values, gains):
+                var.set(gain)
+            self.status.configure(text=self.tr("Configuración leída del PPK2.",
+                                               "Configuration read from PPK2."))
+        except RuntimeError as exc:
+            self.status.configure(text=str(exc))
 
     def start_measure(self):
         if self.busy:
@@ -192,7 +206,7 @@ class CalibrationWindow(ctk.CTkToplevel):
                 "Multiple ranges detected. Change voltage or resistance."))
             return
         try:
-            gain = proposed_gain(v, r, mean_ua)
+            gain = proposed_gain(v, r, mean_ua, self.app.ppk2.calibration.gains[n])
         except ValueError as exc:
             ratio = expected_ua / mean_ua if mean_ua > 0 else float("nan")
             self.status.configure(text=details + "\n" + self.tr(

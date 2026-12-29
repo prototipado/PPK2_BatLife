@@ -318,13 +318,6 @@ class BattLabApp(ctk.CTk):
         else:
             self.ppk2 = FakePPK2() if mock else PPK2Hardware()
         self._calibration_window = None
-        self._gain_path = self.user_data_dir / (
-            "current_gains_mock.json" if mock else "current_gains.json")
-        try:
-            gains = validate_gains(json.loads(self._gain_path.read_text(encoding="utf-8")))
-        except (OSError, ValueError, TypeError):
-            gains = DEFAULT_GAINS
-        self.ppk2.calibration.set_gains(gains)
         self.msg_queue: "queue.Queue[dict]" = queue.Queue()
         self._io_log_lines = deque(maxlen=400)
         set_io_logger = getattr(self.ppk2, "set_io_logger", None)
@@ -2846,11 +2839,10 @@ class BattLabApp(ctk.CTk):
 
     def _save_current_gains(self, gains):
         gains = validate_gains(gains)
-        self._gain_path.write_text(json.dumps(gains, indent=2), encoding="utf-8")
-        self.ppk2.calibration.set_gains(gains)
-        self._set_status("Gain factors saved. Capture again for updated readings."
-                         if self.lang == "en" else
-                         "Ganancias guardadas. Repetí las capturas para usar los factores nuevos.")
+        if self._busy or self.sweep_busy:
+            raise RuntimeError("Stop measurement first." if self.lang == "en" else "Detené la medición primero.")
+        self.ppk2.set_user_gains(gains)
+        self._set_status("Gains sent to PPK2. Read configuration to verify." if self.lang == "en" else "Ganancias enviadas al PPK2. Leé la configuración para verificar.")
 
     def _close_about_window(self):
         win = self._about_window

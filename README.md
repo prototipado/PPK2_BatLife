@@ -84,13 +84,15 @@ El [análisis de ensayos](test/analisis.md) reúne los barridos con cargas resis
 
 Para regenerar el informe y las gráficas, ejecutá `python test/generar_analisis.py`.
 
-## Calibración local de ganancias
+## Calibración de ganancias del PPK2
 
-El botón **Calibración**, junto a **Ayuda**, permite ajustar cinco multiplicadores de corriente por rango. Se aplican a las lecturas nuevas después de la conversión de la biblioteca del PPK2. Se guardan en `Documents/BattLab-PPK2/current_gains.json` y no modifican la memoria ni el firmware del instrumento. Los factores se comparten entre las unidades conectadas en esa instalación.
+El botón **Calibración**, junto a **Ayuda**, permite ajustar las cinco ganancias de usuario del instrumento. **Enviar al PPK2** envía los factores mediante el comando `0x25` por rango. **Leer configuración** solicita los metadatos del dispositivo y muestra sus ganancias UG0–UG4. No se recuperan factores de archivos locales al conectar.
 
-Para proponer un factor, conectá una resistencia estable, habilitá la salida e ingresá su resistencia real y la tensión medida en sus bornes. **Medir y proponer factor** identifica el rango dominante y calcula `factor = (V/R) / I_leída`. Revisá la propuesta y pulsá **Aplicar y guardar**. Si aparecen varios rangos, elegí otra carga o tensión. Repetí el procedimiento con distintas cargas para cubrir los cinco rangos. Usá una resistencia y una medición de tensión de referencia adecuadas a la corriente y potencia del ensayo.
+Para comprobar la persistencia, enviá los factores, leé la configuración, apagá y encendé el PPK2, reconectalo y volvé a leerla. La persistencia depende del firmware. Si faltan ganancias en los metadatos, la lectura informa el error.
 
-**Restablecer** propone factores unitarios. Los resultados ya capturados conservan sus valores originales. La calibración es un ajuste experimental de ganancia y requiere validación con referencias independientes.
+Para proponer un factor, conectá una resistencia estable, habilitá la salida e ingresá su resistencia real y la tensión medida en sus bornes. **Medir y proponer factor** identifica el rango dominante y calcula `ganancia_nueva = ganancia_actual × (V/R) / I_leída`. Revisá la propuesta antes de enviarla. Si aparecen varios rangos, elegí otra carga o tensión. Repetí con cargas adecuadas para los cinco rangos y verificá con referencias independientes.
+
+**Restablecer** prepara factores unitarios sin enviarlos. Los resultados ya capturados conservan sus valores originales. Esta función requiere validar la exactitud con referencias independientes.
 
 ## Compilar el ejecutable (Windows)
 
