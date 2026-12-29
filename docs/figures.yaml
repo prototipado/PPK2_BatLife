@@ -141,11 +141,11 @@
   },
   {
     "number": 20,
-    "caption": "Barrido escalonado: puntos de voltaje y medición",
+    "caption": "Barrido de corriente: niveles de voltaje medidos",
     "section": "Diagramas",
-    "clean": "img/fig_20_barrido_escalonado_puntos_limpia.png",
-    "annotated": "img/fig_20_barrido_escalonado_puntos_anotada.png",
-    "svg": "img/fig_20_barrido_escalonado_puntos.svg"
+    "clean": "img/fig_20_barrido_puntos_voltaje_limpia.png",
+    "annotated": "img/fig_20_barrido_puntos_voltaje_anotada.png",
+    "svg": "img/fig_20_barrido_puntos_voltaje.svg"
   },
   {
     "number": 21,
@@ -157,11 +157,11 @@
   },
   {
     "number": 22,
-    "caption": "Rampa de voltaje y respuesta de corriente ilustrativas",
+    "caption": "Ejemplo de tiempo por nivel con velocidad, espera y captura",
     "section": "Diagramas",
-    "clean": "img/fig_22_barrido_rampa_eventos_limpia.png",
-    "annotated": "img/fig_22_barrido_rampa_eventos_anotada.png",
-    "svg": "img/fig_22_barrido_rampa_eventos.svg"
+    "clean": "img/fig_22_barrido_tiempo_por_nivel_limpia.png",
+    "annotated": "img/fig_22_barrido_tiempo_por_nivel_anotada.png",
+    "svg": "img/fig_22_barrido_tiempo_por_nivel.svg"
   },
   {
     "number": 23,

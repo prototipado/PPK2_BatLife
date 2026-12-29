@@ -75,13 +75,13 @@ def add_toc(doc):
     # whenever this script is revised.
     entries = [
         ("1. Antes de empezar", "3", 0), ("2. Conectar el PPK2 y el DUT", "4", 0),
-        ("3. Preparar batería y salida", "6", 0), ("4. Capturar consumo activo", "8", 0),
-        ("5. Capturar consumo sleep", "10", 0), ("6. Resultados, optimización y perfiles", "12", 0),
-        ("7. Exportar datos", "15", 0), ("8. Barrido de descarga", "16", 0),
-        ("9. Comprobar la medición", "19", 0), ("10. Interfaz, apariencia y ayuda", "20", 0),
-        ("11. Solución de problemas", "21", 0), ("12. Seguridad y buenas prácticas", "23", 0),
-        ("A. Cálculo de autonomía", "24", 0), ("B. Perfiles SOC/OCV", "25", 0),
-        ("C. Términos", "26", 0), ("D. Acerca de y referencias", "27", 0),
+        ("3. Preparar batería y salida", "7", 0), ("4. Capturar consumo activo", "9", 0),
+        ("5. Capturar consumo sleep", "11", 0), ("6. Resultados, optimización y perfiles", "13", 0),
+        ("7. Exportar datos", "16", 0), ("8. Barrido de descarga", "17", 0),
+        ("9. Comprobar la medición", "20", 0), ("10. Interfaz, apariencia y ayuda", "21", 0),
+        ("11. Solución de problemas", "22", 0), ("12. Seguridad y buenas prácticas", "24", 0),
+        ("A. Cálculo de autonomía", "25", 0), ("B. Perfiles SOC/OCV", "26", 0),
+        ("C. Términos", "27", 0), ("D. Acerca de y referencias", "28", 0),
     ]
     for title, page, indent in entries:
         p = doc.add_paragraph()
@@ -172,7 +172,7 @@ def build():
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.add_run().add_picture(str(DOCS / FIGURES[1]["clean"]), width=Cm(15.5))
     p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.add_run("Versión del manual 1.0  ·  Aplicación 1.0.0  ·  17 de diciembre de 2026").bold = True
+    p.add_run("Versión del manual 1.1  ·  Aplicación 1.0.0").bold = True
     paragraph(doc, "Documento en español. Las capturas usan FakePPK2 y son ilustrativas; no representan una medición física ni una calibración.")
 
     doc.add_page_break(); heading(doc, "", "Aviso legal y alcance", 1)
@@ -260,14 +260,19 @@ def build():
 
     # 8
     start_section(doc, "8.", "Barrido de descarga", "podrás observar corriente y comportamiento del DUT en varios voltajes de alimentación.")
-    paragraph(doc, "El barrido aplica varios puntos de voltaje al DUT y registra una corriente media en cada uno. Define inicio, fin, velocidad, paso máximo, captura y estabilización. Prepara el estado del equipo antes de iniciar y guarda cada corrida para compararlas.")
-    heading(doc, "8.1", "Puntos y medición", 2)
-    paragraph(doc, "El voltaje cambia entre puntos discretos. La aplicación espera la estabilización y promedia las muestras durante la captura. No identifica el estado del DUT. Observa el progreso y detén el barrido si la carga se comporta de forma inesperada.")
+    paragraph(doc, "El barrido aplica voltajes decrecientes al DUT y registra una corriente media en cada nivel. Prepara el estado deseado del equipo antes de iniciar. La aplicación no identifica ni cambia ese estado. Guarda una corrida por estado si quieres compararlas.")
+    heading(doc, "8.1", "Configurar el recorrido", 2)
+    bullet(doc, "V inicio y V fin (V) fijan los extremos de la salida del PPK2. Inicio debe ser mayor que fin y ambos deben estar dentro del rango del PPK2.")
+    bullet(doc, "Velocidad (mV/s) fija la cadencia objetivo entre niveles. Paso máx. (mV) define la separación máxima entre mediciones. Un paso menor produce más puntos.")
+    bullet(doc, "Captura (s) define cuánto tiempo se promedian las muestras en cada nivel. Estabilización (s) fija la espera mínima antes de medir. La estabilización automática puede esperar hasta el máximo configurado.")
+    bullet(doc, "El criterio ESR usa la captura inicial para estimar la caída interna de la batería. Selecciona Ninguna para desactivar la corrección. Reiniciar medición por paso reinicia la adquisición y puede prolongar el recorrido.")
     figure(doc, 20, width=15.5); figure(doc, 21, width=15.5)
-    heading(doc, "8.2", "Interpretación", 2)
-    paragraph(doc, "La curva muestra la corriente media observada en cada voltaje. Una captura corta puede perder eventos poco frecuentes. Para comparar estados, realiza y guarda una corrida por estado.")
+    heading(doc, "8.2", "Tiempo e interpretación", 2)
+    paragraph(doc, "Con un paso de 25 mV y velocidad de 5 mV/s, el intervalo objetivo es 5 s. Si la espera y la captura necesitan más tiempo, el barrido tarda más. La salida cambia por niveles discretos. El último paso puede ser menor para alcanzar V fin.")
+    figure(doc, 22, width=15.5)
+    paragraph(doc, "La curva muestra la corriente media observada en cada voltaje. Una captura corta puede perder eventos poco frecuentes. Guarda JSON o CSV desde la ventana de resultados. La vida integrada corresponde al tramo de SOC cubierto y al rango utilizable del perfil.")
     figure(doc, 19, width=15.5)
-    heading(doc, "8.3", "Brownout y parada", 2)
+    heading(doc, "8.3", "Brownout y parada", 2).paragraph_format.page_break_before = True
     paragraph(doc, "Brownout puede llevar el DUT a un estado de reinicio o inestabilidad. Lee el cuadro de confirmación y continúa solo si el equipo puede tolerarlo. La parada de emergencia interrumpe el barrido; comprueba el estado de salida antes de desconectar.")
     figure(doc, 23, width=15.5)
 
