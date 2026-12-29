@@ -775,8 +775,10 @@ class DemoRunner:
 
         # 15-16 - barrido de corriente: en curso y completado.
         app.scroll_left_to(1.0)
-        app.sweep_points_var.set("4")
-        app.sweep_dist_var.set("Uniforme")
+        app.sweep_start_var.set("4.2")
+        app.sweep_end_var.set("3.2")
+        app.sweep_speed_var.set("1000")
+        app.sweep_step_var.set("250")
         app.sweep_capture_var.set("0.3")
         app.sweep_settle_var.set("0")
         app.sweep_settle_auto_var.set(False)
@@ -806,7 +808,7 @@ class DemoRunner:
             app.ppk2._brownout_mv = 3700
             app.ppk2._peak_change_mv = 3900
             app.ppk2._peak_change_ratio = 0.35
-            app.sweep_points_var.set("6")
+            app.sweep_step_var.set("200")
             app.sweep_capture_var.set("0.2")
             app.sweep_drop_var.set("Corriente pico")
             app._update_sweep_estimate()

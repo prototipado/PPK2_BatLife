@@ -260,7 +260,7 @@ def build():
 
     # 8
     start_section(doc, "8.", "Barrido de descarga", "podrás observar corriente y comportamiento del DUT en varios voltajes de alimentación.")
-    paragraph(doc, "El barrido aplica varios puntos de voltaje al DUT y registra una corriente media en cada uno. Define puntos, captura y estabilización. Prepara el estado del equipo antes de iniciar y guarda cada corrida para compararlas.")
+    paragraph(doc, "El barrido aplica varios puntos de voltaje al DUT y registra una corriente media en cada uno. Define inicio, fin, velocidad, paso máximo, captura y estabilización. Prepara el estado del equipo antes de iniciar y guarda cada corrida para compararlas.")
     heading(doc, "8.1", "Puntos y medición", 2)
     paragraph(doc, "El voltaje cambia entre puntos discretos. La aplicación espera la estabilización y promedia las muestras durante la captura. No identifica el estado del DUT. Observa el progreso y detén el barrido si la carga se comporta de forma inesperada.")
     figure(doc, 20, width=15.5); figure(doc, 21, width=15.5)

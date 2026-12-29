@@ -283,6 +283,11 @@ class SweepConfig:
     cells_parallel: int = 1
     num_points: int = 10
     capture_s: float = 1.0
+    start_v: Optional[float] = None
+    end_v: Optional[float] = None
+    speed_mv_s: float = 5.0
+    max_step_mv: float = 25.0
+    restart_each_step: bool = False
     active_capture_s: float = 1.0
     sleep_capture_s: float = 3.0
     settle_s: float = DEFAULT_SETTLE_S
@@ -643,9 +648,99 @@ def _end_session(device: SweepDevice) -> None:
 
 def estimate_sweep_seconds(config: SweepConfig, num_points: Optional[int] = None) -> float:
     """Estimated duration of one current capture per voltage level."""
+    if config.start_v is not None and config.end_v is not None:
+        levels = voltage_sweep_levels(config)
+        hold = max(0.0, config.settle_s) + config.capture_s + config.transient_discard_s
+        speed = max(1e-9, config.speed_mv_s)
+        return hold + sum(max(hold, abs(a - b) / speed)
+                          for a, b in zip(levels, levels[1:]))
     count = int(num_points if num_points is not None else config.num_points)
     per_point = config.settle_s + config.capture_s + config.transient_discard_s + 0.05
     return float(config.capture_s + config.transient_discard_s + 0.2 + count * per_point)
+
+
+def voltage_sweep_levels(config: SweepConfig) -> List[int]:
+    """Voltage setpoints, including both endpoints and a possibly shorter last step."""
+    if config.start_v is None or config.end_v is None:
+        raise ValueError("Define el voltaje de inicio y fin.")
+    start = int(round(config.start_v * 1000))
+    end = int(round(config.end_v * 1000))
+    if not config.vmin_mv <= end < start <= config.vmax_mv:
+        raise ValueError("Inicio y fin deben estar dentro del rango del PPK2, con inicio mayor que fin.")
+    if not math.isfinite(config.speed_mv_s) or config.speed_mv_s <= 0:
+        raise ValueError("La velocidad debe ser mayor que cero.")
+    if not math.isfinite(config.max_step_mv) or config.max_step_mv < 1:
+        raise ValueError("El paso debe ser de al menos 1 mV.")
+    step = int(config.max_step_mv)
+    return list(range(start, end, -step)) + [end]
+
+
+def _run_voltage_sweep(config: SweepConfig, profile: SocProfile, device: SweepDevice,
+                       cancel: Optional[Callable[[], bool]],
+                       progress: Optional[Callable[[Dict[str, Any]], None]]) -> SweepResult:
+    levels = voltage_sweep_levels(config)
+    cutoff = cutoff_info(profile, config.cutoff_v, config.cells_series)
+    warnings = [cutoff.warning] if cutoff.warning else []
+    points: List[SweepPoint] = []
+    i_ref = 0.0
+    use_esr = str(config.drop_criterion).lower() not in ("none", "ninguna", "no", "false")
+    estimate = estimate_sweep_seconds(config)
+    started = time.monotonic()
+
+    def emit(payload):
+        if progress:
+            progress(payload)
+
+    def check_cancel():
+        if cancel and cancel():
+            raise SweepCancelled("Barrido cancelado por el usuario.")
+
+    emit({"type": "start", "total_points": len(levels), "estimated_s": estimate})
+    _begin_session(device)
+    try:
+        for index, mv in enumerate(levels):
+            check_cancel()
+            device.set_voltage_mv(mv)
+            if index and config.restart_each_step and hasattr(device, "restart_measure"):
+                device.restart_measure()  # type: ignore[attr-defined]
+            wait = max(0.0, config.settle_s)
+            if config.settle_auto and hasattr(device, "measure_settle"):
+                wait = max(0.0, min(config.settle_max_s, float(device.measure_settle(  # type: ignore[attr-defined]
+                    mv, config.settle_max_s, config.settle_tolerance, config.settle_window_s))))
+            if index:
+                travel = abs(levels[index - 1] - mv) / config.speed_mv_s
+                wait = max(wait, travel - config.capture_s - config.transient_discard_s)
+            device.settle(wait)
+            check_cancel()
+            samples = device.capture_samples(config.capture_s, config.transient_discard_s)
+            current = sample_average(samples)
+            if index == 0:
+                i_ref = reference_current(samples, config.drop_criterion)
+            if not math.isfinite(current) or current <= 0:
+                warnings.append(f"{mv} mV: corriente no positiva o sin muestras; punto omitido.")
+                continue
+            soc = soc_from_voltage(profile, mv, i_ref, config.cells_series,
+                                   config.cells_parallel, use_esr)
+            ocv, esr = interpolate_ocv_esr(profile, soc)
+            points.append(SweepPoint(soc_percent=soc, voltage_mv=mv, ocv_v=ocv,
+                                     esr_ohm=esr, i_avg_ma=current))
+            elapsed = time.monotonic() - started
+            emit({"type": "point", "index": index, "total": len(levels), "soc": soc,
+                  "voltage_mv": mv, "i_avg_ma": current, "elapsed_s": elapsed,
+                  "remaining_s": max(0.0, estimate - elapsed)})
+    finally:
+        _end_session(device)
+    # Keep measurements below cutoff visible while integrating only usable capacity.
+    usable = [p for p in points if p.soc_percent >= cutoff.soc_floor]
+    if points and (points[0].soc_percent < 99.75 or points[-1].soc_percent > cutoff.soc_floor + 0.25):
+        warnings.append("El recorrido cubre solo parte del SOC utilizable; la vida integrada cubre ese tramo.")
+    result = _finalize_result(config, profile, usable, warnings, i_ref, cutoff)
+    for point in points:
+        if point.soc_percent < cutoff.soc_floor:
+            point.cumulative_hours = result.life_hours
+    result.points = points
+    emit({"type": "done", "result": result})
+    return result
 
 
 def run_sweep(
@@ -661,6 +756,10 @@ def run_sweep(
     ``finally``.  Cancellation raises :class:`SweepCancelled`.
     """
     config = replace(config, mode="single")
+    if not profile.points:
+        raise ValueError("El perfil SOC está vacío.")
+    if config.start_v is not None or config.end_v is not None:
+        return _run_voltage_sweep(config, profile, device, cancel, progress)
 
     def check_cancel():
         if cancel is not None and cancel():

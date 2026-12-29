@@ -126,6 +126,35 @@ def test_sweep_measures_only_one_current_per_point(tmp_path):
     assert "i_avg_ma" in header and "i_active" not in header and "i_sleep" not in header
 
 
+def test_voltage_range_step_speed_and_settling():
+    class RangeSpy(ScriptedDevice):
+        def __init__(self):
+            super().__init__(lambda mv: mv / 1000.0)
+            self.waits = []
+
+        def settle(self, seconds):
+            self.waits.append(seconds)
+
+    device = RangeSpy()
+    cfg = make_config(start_v=4.1, end_v=4.0, speed_mv_s=10,
+                      max_step_mv=40, settle_s=0.25)
+    result = run_sweep(cfg, PROFILE, device)
+    assert device.voltages == [4100, 4060, 4020, 4000]
+    assert device.waits == [0.25, 3.5, 3.5, 1.5]
+    assert [p.voltage_mv for p in result.points] == device.voltages
+    assert all(p.i_active_ma is None and p.i_sleep_ma is None for p in result.points)
+
+
+def test_voltage_range_rejects_invalid_settings_before_start():
+    import pytest
+    device = ScriptedDevice(lambda _: 1.0)
+    with pytest.raises(ValueError):
+        run_sweep(make_config(start_v=3.2, end_v=4.2), PROFILE, device)
+    with pytest.raises(ValueError):
+        run_sweep(make_config(start_v=4.2, end_v=3.2, speed_mv_s=0), PROFILE, device)
+    assert not device.voltages
+
+
 def test_increasing_current_at_low_voltage_shortens_life():
     cfg = make_config()
     # Corriente creciente al bajar el voltaje.

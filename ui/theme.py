@@ -252,11 +252,12 @@ STR_ES = {
     ],
     "help_sweep_blocks": [
         ("Barrido de corriente",
-         "Fija el voltaje correspondiente a cada punto SOC, espera la estabilización y mide la corriente media durante el tiempo de captura. La aplicación no controla ni identifica el estado del equipo. Prepara el estado deseado antes de iniciar y guarda cada corrida para compararlas."),
-        ("Puntos y tiempos",
-         "• Puntos define la resolución de la curva. Uniforme reparte los puntos en SOC y Cerca del corte concentra puntos al final.\n"
+         "Recorre el voltaje desde Inicio hasta Fin y mide la corriente media en cada nivel. La aplicación no controla ni identifica el estado del equipo. Prepara el estado deseado antes de iniciar y guarda cada corrida para compararlas."),
+        ("Recorrido y tiempos",
+         "• Inicio y Fin definen el rango de salida del PPK2. Paso máx. define la separación entre mediciones.\n"
+         "• Velocidad fija la cadencia objetivo en mV/s entre niveles. La estabilización y la captura pueden alargar el barrido.\n"
          "• Captura define cuánto tiempo se mide en cada voltaje. Una captura corta puede perder eventos poco frecuentes.\n"
-         "• Estabilización fija espera tras el cambio de voltaje. La opción automática observa la variación hasta alcanzar la tolerancia o el tiempo máximo."),
+         "• Estabilización fija espera tras el cambio de voltaje. La opción automática observa la variación hasta alcanzar la tolerancia o el tiempo máximo. Reiniciar medición por paso vuelve a iniciar la adquisición en cada nivel."),
         ("Voltaje y ESR",
          "El criterio ESR utiliza una captura inicial de referencia para estimar la caída de tensión interna de la batería. Selecciona Ninguna para desactivar esa corrección."),
         ("Brownout y parada de emergencia",
@@ -567,11 +568,12 @@ STR_EN = {
     ],
     "help_sweep_blocks": [
         ("Current sweep",
-         "Sets the voltage for each SOC point, waits for settling and measures mean current for the capture duration. The application does not control or identify the device state. Prepare the desired state before starting and save each run for comparison."),
-        ("Points and timing",
-         "• Points sets curve resolution. Uniform spaces points across SOC and Near cutoff concentrates them near the end.\n"
+         "Sweeps output voltage from Start to End and measures mean current at each level. The application does not control or identify the device state. Prepare the desired state before starting and save each run for comparison."),
+        ("Range and timing",
+         "• Start and End define the PPK2 output range. Max step sets the spacing between measurements.\n"
+         "• Speed sets the target cadence in mV/s between levels. Settling and capture may extend the sweep.\n"
          "• Capture sets the measurement duration at each voltage. Short captures may miss infrequent events.\n"
-         "• Fixed settling waits after each voltage change. Automatic settling monitors variation until tolerance or the maximum time is reached."),
+         "• Fixed settling waits after each voltage change. Automatic settling monitors variation until tolerance or the maximum time is reached. Restart per step restarts acquisition at each level."),
         ("Voltage and ESR",
          "The ESR criterion uses an initial reference capture to estimate internal battery voltage drop. Select None to disable correction."),
         ("Brownout and emergency stop",

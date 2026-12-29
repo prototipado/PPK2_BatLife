@@ -937,42 +937,53 @@ class BattLabApp(ctk.CTk):
         self.sweep_frame = body.master
         body.grid_columnconfigure(1, weight=1)
 
-        self.sweep_points_var = ctk.StringVar(value="8")
-        self._row(body, STR["sweep_points"], ctk.CTkEntry(
-            body, textvariable=self.sweep_points_var, **self.entry_kw), 0,
-            tooltip="Cantidad de puntos de voltaje donde se mide la corriente.")
-        self.sweep_dist_var = ctk.StringVar(value=STR["sweep_distribution_uniform"])
-        dist_combo = ctk.CTkComboBox(
-            body, variable=self.sweep_dist_var,
-            values=[STR["sweep_distribution_uniform"], STR["sweep_distribution_cutoff"]],
-            **self.combo_kw)
-        self._row(body, STR["sweep_distribution"], dist_combo, 1,
-                  tooltip="Distribuye los puntos en SOC o concentra más cerca del corte.")
+        self.sweep_start_var = ctk.StringVar(value="4.2")
+        self._row(body, STR["ramp_start_v"], ctk.CTkEntry(
+            body, textvariable=self.sweep_start_var, **self.entry_kw), 0,
+            tooltip="Voltaje inicial del barrido, en la salida del PPK2.")
+        self.sweep_end_var = ctk.StringVar(value="3.2")
+        self._row(body, STR["ramp_end_v"], ctk.CTkEntry(
+            body, textvariable=self.sweep_end_var, **self.entry_kw), 1,
+            tooltip="Voltaje final del barrido. Debe ser menor que el inicial.")
+        self.sweep_speed_var = ctk.StringVar(value="5")
+        self._row(body, STR["ramp_speed"], ctk.CTkEntry(
+            body, textvariable=self.sweep_speed_var, **self.entry_kw), 2,
+            tooltip="Velocidad media máxima entre puntos, en mV/s. La captura y la estabilización pueden alargar el recorrido.")
+        self.sweep_step_var = ctk.StringVar(value="25")
+        self._row(body, STR["ramp_max_step"], ctk.CTkEntry(
+            body, textvariable=self.sweep_step_var, **self.entry_kw), 3,
+            tooltip="Separación máxima entre voltajes medidos. Un paso menor da más puntos.")
         self.sweep_capture_var = ctk.StringVar(value="1.0")
         self._row(body, STR["sweep_capture_s"], ctk.CTkEntry(
-            body, textvariable=self.sweep_capture_var, **self.entry_kw), 2,
+            body, textvariable=self.sweep_capture_var, **self.entry_kw), 4,
             tooltip="Tiempo de medición en cada voltaje. Se guarda la corriente media observada.")
         self.sweep_settle_var = ctk.StringVar(value="2.0")
         self._row(body, STR["sweep_settle_s"], ctk.CTkEntry(
-            body, textvariable=self.sweep_settle_var, **self.entry_kw), 3,
+            body, textvariable=self.sweep_settle_var, **self.entry_kw), 5,
             tooltip="Espera después de cambiar el voltaje y antes de medir.")
         self.sweep_settle_max_var = ctk.StringVar(value="10.0")
         self._row(body, STR["sweep_settle_max_s"], ctk.CTkEntry(
-            body, textvariable=self.sweep_settle_max_var, **self.entry_kw), 4,
+            body, textvariable=self.sweep_settle_max_var, **self.entry_kw), 6,
             tooltip="Tiempo máximo de estabilización automática.")
         self.sweep_settle_auto_var = ctk.BooleanVar(value=False)
         settle_auto_check = ctk.CTkCheckBox(
             body, text=STR["sweep_settle_auto"], variable=self.sweep_settle_auto_var,
             checkbox_width=18, checkbox_height=18, font=self._f_label, **self.check_kw)
-        settle_auto_check.grid(row=5, column=0, columnspan=2, sticky="w", pady=1)
+        settle_auto_check.grid(row=7, column=0, columnspan=2, sticky="w", pady=1)
         ToolTip(settle_auto_check, "Espera hasta que la corriente se estabilice o se alcance el máximo.", c)
         self.sweep_drop_var = ctk.StringVar(value=STR["sweep_drop_peak"])
         drop_combo = ctk.CTkComboBox(
             body, variable=self.sweep_drop_var,
             values=[STR["sweep_drop_peak"], STR["sweep_drop_avg"], STR["sweep_drop_none"]],
             **self.combo_kw)
-        self._row(body, STR["sweep_drop"], drop_combo, 6,
+        self._row(body, STR["sweep_drop"], drop_combo, 8,
                   tooltip="Elige la corriente de referencia inicial para la corrección ESR. Ninguna desactiva la corrección.")
+        self.sweep_restart_var = ctk.BooleanVar(value=False)
+        restart_check = ctk.CTkCheckBox(
+            body, text="Reiniciar medición por paso", variable=self.sweep_restart_var,
+            checkbox_width=18, checkbox_height=18, font=self._f_label, **self.check_kw)
+        restart_check.grid(row=9, column=0, columnspan=2, sticky="w", pady=1)
+        ToolTip(restart_check, "Reinicia la adquisición del PPK2 al cambiar de nivel. Puede aumentar la duración.", c)
 
         ctk.CTkLabel(body, text=STR["sweep_voltage_warning"], text_color=c["warn"],
                      wraplength=320, justify="left", anchor="w",
@@ -1032,6 +1043,9 @@ class BattLabApp(ctk.CTk):
                                                 text_color=c["muted"], anchor="w",
                                                 justify="left", font=self._f_small, wraplength=320)
         self.sweep_summary_label.grid(row=28, column=0, columnspan=2, sticky="w", pady=(3, 0))
+        for variable in (self.sweep_start_var, self.sweep_end_var, self.sweep_speed_var,
+                         self.sweep_step_var, self.sweep_capture_var, self.sweep_settle_var):
+            variable.trace_add("write", lambda *_: self._update_sweep_estimate())
         self._update_sweep_estimate()
 
     # ---------------- Discharge sweep -----------------
@@ -1043,27 +1057,33 @@ class BattLabApp(ctk.CTk):
             return "none"
         return "peak"
 
-    def _distribution_key(self) -> str:
-        value = str(self.sweep_dist_var.get()).strip().lower()
-        if value == str(STR["sweep_distribution_cutoff"]).lower():
-            return "near_cutoff"
-        return "uniform"
-
     def _sweep_config(self) -> SweepConfig:
         initial_mv = int(round(self._float(self.vout_var.get(), 3.7) * 1000.0))
+        def required_number(variable, label):
+            try:
+                value = float(variable.get().strip().replace(",", "."))
+                if not math.isfinite(value):
+                    raise ValueError
+                return value
+            except (TypeError, ValueError):
+                raise ValueError(f"{label}: introduce un número válido.") from None
+
         return SweepConfig(
             mode="single",
             rated_capacity_mah=self._float(self.capacity_var.get(), 2600.0),
             cutoff_v=self._float(self.cutoff_var.get(), 3.2),
             cells_series=max(1, int(self._float(self.cells_var.get(), 1))),
             cells_parallel=max(1, int(self._float(self.cells_parallel_var.get(), 1))),
-            num_points=max(2, int(self._float(self.sweep_points_var.get(), 8))),
+            start_v=required_number(self.sweep_start_var, "Inicio"),
+            end_v=required_number(self.sweep_end_var, "Fin"),
+            speed_mv_s=required_number(self.sweep_speed_var, "Velocidad"),
+            max_step_mv=required_number(self.sweep_step_var, "Paso máximo"),
+            restart_each_step=bool(self.sweep_restart_var.get()),
             capture_s=max(0.05, self._float(self.sweep_capture_var.get(), 1.0)),
             settle_s=max(0.0, self._float(self.sweep_settle_var.get(), 2.0)),
             settle_auto=bool(self.sweep_settle_auto_var.get()),
             settle_max_s=max(0.1, self._float(self.sweep_settle_max_var.get(), 10.0)),
             drop_criterion=self._drop_key(),
-            distribution=self._distribution_key(),
             initial_voltage_mv=max(800, min(5000, initial_mv)),
             brownout_step_mv=max(1, int(self._float(self.brownout_step_var.get(), 50))),
             brownout_pause_s=max(0.1, self._float(self.brownout_pause_var.get(), 3.0)),
@@ -1087,9 +1107,9 @@ class BattLabApp(ctk.CTk):
             return
         try:
             cfg = self._sweep_config()
-            seconds = estimate_sweep_seconds(cfg, cfg.num_points)
+            seconds = estimate_sweep_seconds(cfg)
             self.sweep_progress_label.configure(
-                text=f"{cfg.num_points} puntos · tiempo estimado: {seconds / 60.0:.1f} min")
+                text=f"Tiempo estimado: {seconds / 60.0:.1f} min")
         except Exception:
             self.sweep_progress_label.configure(text="")
 
@@ -1117,7 +1137,9 @@ class BattLabApp(ctk.CTk):
                 getattr(self.ppk2, "_dut_on", self._dut_output_on))
             self._dut_output_on = self._sweep_prev_output_on
             self.ppk2.use_source_meter()
-            self.ppk2.set_source_voltage_mv(config.initial_voltage_mv)
+            start_mv = (int(round(config.start_v * 1000))
+                        if config.start_v is not None else config.initial_voltage_mv)
+            self.ppk2.set_source_voltage_mv(start_mv)
             self.ppk2.toggle_dut_power(True)
             self._dut_output_on = True
             return True
@@ -1227,6 +1249,7 @@ class BattLabApp(ctk.CTk):
             return
         try:
             config = self._sweep_config()
+            estimate_sweep_seconds(config)  # Validate the range before enabling output.
         except Exception as e:
             messagebox.showerror(STR["sweep_error"], str(e))
             return

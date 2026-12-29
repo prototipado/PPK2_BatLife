@@ -179,8 +179,10 @@ class HardwareGuiRunner(DemoRunner):
     def _run_current_sweep(self, snap: str, **kwargs):
         app = self.app
         app.scroll_left_to(1.0)
-        app.sweep_points_var.set(str(kwargs.get("points", 4)))
-        app.sweep_dist_var.set("Uniforme")
+        app.sweep_start_var.set("4.2")
+        app.sweep_end_var.set("3.2")
+        app.sweep_step_var.set("250")
+        app.sweep_speed_var.set("1000")
         app.sweep_capture_var.set(str(kwargs.get("capture", 0.3)))
         app.sweep_settle_var.set("0")
         app.sweep_settle_auto_var.set(False)
