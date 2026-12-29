@@ -942,11 +942,11 @@ class BattLabApp(ctk.CTk):
         self.sweep_mode_var = ctk.StringVar(value=STR["sweep_mode_stepped"])
         mode_combo = ctk.CTkComboBox(
             body, variable=self.sweep_mode_var,
-            values=[STR["sweep_mode_stepped"], STR["sweep_mode_fast"], STR["sweep_mode_ramp"]],
+            values=[STR["sweep_mode_stepped"], STR["sweep_mode_ramp"]],
             command=self._on_sweep_mode_change, **self.combo_kw)
         self.sweep_mode_combo = mode_combo
         self._row(body, STR["sweep_mode"], mode_combo, 0,
-                  tooltip="Escalonado mide cada voltaje tras esperar; Rápido reduce el tiempo de captura y extrapola; Rampa cambia el voltaje continuamente sin estabilizar cada punto.")
+                  tooltip="Escalonado mide actividad y reposo en cada punto SOC. Rampa comprimida recorre niveles de voltaje, espera en cada uno y mide la corriente total. El antiguo Rápido usaba el mismo método que Escalonado.")
 
         self.sweep_points_var = ctk.StringVar(value="8")
         self.sweep_points_entry = ctk.CTkEntry(body, textvariable=self.sweep_points_var, **self.entry_kw)
@@ -969,11 +969,11 @@ class BattLabApp(ctk.CTk):
         self.sweep_sleep_var = ctk.StringVar(value="3.0")
         self.sweep_sleep_entry = ctk.CTkEntry(body, textvariable=self.sweep_sleep_var, **self.entry_kw)
         self._row(body, STR["sweep_sleep_s"], self.sweep_sleep_entry, 4,
-                  tooltip="Tiempo que la app captura corriente en reposo. En modo Rápido se usa una captura corta y el cálculo conserva el período de reposo real indicado abajo.")
+                  tooltip="Tiempo medido de reposo en Escalonado. Puedes acortarlo para ahorrar tiempo; el cálculo sigue usando el período real de reposo indicado abajo.")
         self.sweep_settle_var = ctk.StringVar(value="2.0")
         self._row(body, STR["sweep_settle_s"],
                   ctk.CTkEntry(body, textvariable=self.sweep_settle_var, **self.entry_kw), 5,
-                  tooltip="Espera fija después de cambiar el voltaje y antes de medir. Se aplica a Escalonado y a los micro-pasos con reinicio; la rampa continua no espera.")
+                  tooltip="Espera fija de Escalonado después de cambiar el voltaje y antes de medir. Rampa comprimida usa su propio tiempo de estabilización por paso.")
         self.sweep_settle_max_var = ctk.StringVar(value="10.0")
         self._row(body, STR["sweep_settle_max_s"],
                   ctk.CTkEntry(body, textvariable=self.sweep_settle_max_var, **self.entry_kw), 6,
@@ -1002,7 +1002,7 @@ class BattLabApp(ctk.CTk):
         self.ramp_start_var = ctk.StringVar(value="4.2")
         self._row(body, STR["ramp_start_v"],
                   ctk.CTkEntry(body, textvariable=self.ramp_start_var, **self.entry_kw), 10,
-                  tooltip="Voltaje en el que empieza la rampa continua.")
+                  tooltip="Primer voltaje de la rampa por niveles.")
         self.ramp_end_var = ctk.StringVar(value="3.2")
         self._row(body, STR["ramp_end_v"],
                   ctk.CTkEntry(body, textvariable=self.ramp_end_var, **self.entry_kw), 11,

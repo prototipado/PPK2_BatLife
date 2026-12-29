@@ -251,22 +251,22 @@ STR_ES = {
     ],
     "help_sweep_blocks": [
         ("Escalonado",
-         "Fija un voltaje en cada punto SOC, espera la estabilización y captura corriente activa y sleep. Es el modo más fácil de interpretar y comparar; tarda más porque mide cada punto por separado."),
-        ("Rápido",
-         "Usa capturas sleep más cortas para reducir el tiempo. La corriente promedio se pondera con el período de reposo real configurado; el cálculo no espera todo ese reposo. Puede perder eventos poco frecuentes."),
+         "Fija un voltaje en cada punto SOC, espera la estabilización y captura corriente activa y sleep. Calcula el promedio con el período real de reposo. Úsalo para dispositivos con estados de actividad y reposo; acortar las capturas reduce el tiempo y puede perder eventos poco frecuentes."),
+        ("Elección del modo",
+         "Escalonado permite acortar Captura sleep para ahorrar tiempo. El antiguo modo Rápido utilizaba el mismo procedimiento con los mismos tiempos de la GUI y ya no aparece en el selector. Una captura corta puede perder eventos poco frecuentes."),
         ("Rampa comprimida",
-         "Recorre V inicio a V fin en pasos de hasta Paso max. Espera la estabilizacion configurada antes de medir. La velocidad define la pendiente objetivo y una espera larga puede extender el recorrido."),
+         "Recorre V inicio a V fin en pasos de hasta Paso máx. Espera la estabilización antes de medir la corriente total de cada nivel. Úsala para una carga continua, como una resistencia. La velocidad define la pendiente objetivo y una espera larga puede extender el recorrido."),
         ("Puntos, distribución y tiempos de captura",
          "• Puntos define la resolución SOC de la curva.\n"
          "• Uniforme reparte los puntos en SOC; Cerca del corte concentra resolución cerca del voltaje de corte.\n"
-         "• Captura activa (s) y Captura sleep (s) son los tiempos efectivamente medidos; Período real sleep (s) pondera el cálculo en Escalonado/Rápido."),
+         "• Captura activa (s) y Captura sleep (s) son los tiempos efectivamente medidos; Período real sleep (s) pondera el cálculo en Escalonado."),
         ("Estabilización y caída por ESR",
          "• Espera fija pausa tras cambiar voltaje; Estabilización automática vigila variaciones hasta cumplir tolerancia o tope máximo.\n"
          "• Criterio ESR (pico, promedio o ninguna) estima la caída de tensión interna del pack."),
         ("Opciones de rampa",
          "• V inicio y V fin delimitan el recorrido.\n"
-         "• Velocidad: 1 mV/s cambia 1 mV por segundo.\n"
-         "• Paso max. limita el cambio entre niveles. Estabilizacion por paso define la espera antes de medir. El periodo activo se usa para el aviso de velocidad.\n"
+         "• Velocidad: 1 mV/s apunta a recorrer 1 mV por segundo en promedio.\n"
+         "• Paso máx. limita el cambio entre niveles. Estabilización por paso define la espera antes de medir.\n"
          "• Micro-pasos con stop/restart reinicia la medición en cada cambio de tensión; ayuda con algunos DUTs pero aumenta la duración."),
         ("Brownout y parada de emergencia",
          "• Buscar brownout reduce el voltaje por pasos (Paso brownout y Pausa) hasta detectar una caída relativa de corriente o reinicio. Puede corromper memoria no volátil si el DUT escribe en ese momento.\n"
@@ -274,7 +274,7 @@ STR_ES = {
     ],
     "help_formulas_blocks": [
         ("Corriente promedio para dos estados",
-         "Escalonado y Rápido ponderan las mediciones por duración:\n"
+         "Escalonado pondera las corrientes por la duración de actividad y el período real de reposo:\n"
          "I_prom = (I_activa × t_activa + I_sleep × t_sleep) / (t_activa + t_sleep)\n"
          "Rampa usa el promedio temporal de las muestras observadas en cada tramo de SOC."),
         ("Voltaje bajo carga y ESR",
@@ -580,22 +580,22 @@ STR_EN = {
     ],
     "help_sweep_blocks": [
         ("Stepped",
-         "Sets a voltage at each SOC point, waits for settling, and captures active and sleep current. Easiest to interpret and compare; takes longer because each point is measured separately."),
-        ("Fast",
-         "Uses shorter sleep captures to reduce total time. Average current is weighted with the configured real sleep period; the sweep does not wait that full period. May miss infrequent events."),
+         "Sets a voltage at each SOC point, waits for settling, and captures active and sleep current. It weights the average using the real sleep period. Use it for devices with active and sleep states. Short captures save time but may miss infrequent events."),
+        ("Choosing a mode",
+         "Stepped lets you shorten Sleep capture to save time. The former Fast mode used the same procedure with the same GUI times and has been removed from the selector. Short captures may miss infrequent events."),
         ("Compressed ramp",
-         "Sweeps from Start V to End V in steps up to Max step. Each step settles before measurement. Speed sets the target slope and long settling times may extend the sweep."),
+         "Sweeps from Start V to End V in steps up to Max step. Each step settles before measuring total current. Use it for continuous loads such as a resistor. Speed sets the target slope and long settling times may extend the sweep."),
         ("Points, distribution & capture times",
          "• Points sets the SOC curve resolution.\n"
          "• Uniform spaces points evenly in SOC; Near cutoff concentrates resolution near the cutoff voltage.\n"
-         "• Active capture (s) and Sleep capture (s) are actual measurement times; Real sleep period (s) weights Stepped/Fast calculations."),
+         "• Active capture (s) and Sleep capture (s) are actual measurement times; Real sleep period (s) weights Stepped calculations."),
         ("Settling & ESR drop",
          "• Fixed wait pauses after each voltage change; Auto settle monitors variations until tolerance or max settle is reached.\n"
          "• ESR criterion (peak, average, or none) estimates internal pack voltage drop."),
         ("Ramp options",
          "• Start V and End V define the sweep range.\n"
-         "• Speed: 1 mV/s changes 1 mV per second.\n"
-         "• Max step limits the voltage change between levels. Settling per step sets the wait before measurement. Active event period is used for the speed warning.\n"
+         "• Speed: 1 mV/s targets an average change of 1 mV per second.\n"
+         "• Max step limits the voltage change between levels. Settling per step sets the wait before measurement.\n"
          "• Micro-steps with stop/restart restarts measurement on each voltage step; helps some DUTs at the cost of extra duration."),
         ("Brownout & emergency stop",
          "• Find brownout steps voltage down (Brownout step and Pause) until a relative current drop or reset is detected. May corrupt non-volatile memory if the DUT is writing.\n"
@@ -603,7 +603,7 @@ STR_EN = {
     ],
     "help_formulas_blocks": [
         ("Two-state average current",
-         "Stepped and Fast weight measurements by duration:\n"
+         "Stepped weights currents by active duration and the real sleep period:\n"
          "I_avg = (I_active × t_active + I_sleep × t_sleep) / (t_active + t_sleep)\n"
          "Ramp uses the time average of samples observed in each SOC bin."),
         ("Loaded voltage & ESR",
