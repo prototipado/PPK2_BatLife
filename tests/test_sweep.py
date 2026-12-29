@@ -224,8 +224,10 @@ def test_cycle_segmentation_and_anomaly_detection():
 def test_ramp_limits_and_estimate():
     assert math.isclose(recommended_max_speed_mv_s(1.0), 25.0, abs_tol=1e-9)
     assert math.isclose(recommended_max_speed_mv_s(0.5, 25.0), 50.0, abs_tol=1e-9)
-    assert math.isclose(estimate_ramp_seconds(4200, 3200, 25.0), 40.0, abs_tol=1e-9)
+    assert math.isclose(estimate_ramp_seconds(4200, 3200, 25.0), 84.05, abs_tol=1e-9)
     assert estimate_ramp_seconds(4200, 3200, 25.0, restart_each_step=True) > 40.0
+    assert math.isclose(estimate_ramp_seconds(4000, 3950, 100.0, max_step_mv=25, settle_s=0.35),
+                        1.2, abs_tol=1e-9)
     assert estimate_sweep_seconds(make_config(num_points=5)) > 0
 
 
@@ -329,6 +331,11 @@ def test_ramp_discards_transient_on_voltage_step(monkeypatch):
         def __init__(self, current_fn):
             super().__init__(current_fn)
             self.calls = []
+            self.holds = []
+
+        def settle(self, seconds):
+            self.holds.append((self.current_mv, seconds))
+            super().settle(seconds)
 
         def capture_samples(self, duration_s: float, discard_s: float = 0.0):
             self.calls.append((self.current_mv, discard_s))
@@ -345,6 +352,6 @@ def test_ramp_discards_transient_on_voltage_step(monkeypatch):
         ramp_settle_s=0.35,
     )
     run_ramp(cfg, PROFILE, dev)
-    # Initial capture uses transient_discard_s; step captures pass ramp_settle_s=0.35
-    discards_after_init = [d for _, d in dev.calls[1:]]
-    assert any(math.isclose(d, 0.35, abs_tol=1e-9) for d in discards_after_init)
+    # Each voltage is held and drained before any measurement at that level.
+    assert dev.holds == [(4000, 0.35), (3975, 0.35), (3950, 0.35)]
+    assert all(discard == 0.0 for _, discard in dev.calls[1:])

@@ -160,11 +160,11 @@ STR_ES = {
     "ramp_speed": "Velocidad (mV/s)",
     "ramp_max_step": "Paso máx. (mV)",
     "ramp_active_period": "Período evento activo (s)",
-    "ramp_settle_s": "Espera post-paso (s)",
+    "ramp_settle_s": "Estabilización por paso (s)",
     "ramp_restart": "Micro-pasos con stop/restart",
     "ramp_continuous_note": (
-        "Rampa continua: no espera la estabilización entre voltajes. "
-        "Usa Escalonado para medir cada punto tras la espera configurada."
+        "La rampa avanza en pasos de hasta el maximo y espera la estabilizacion antes de medir. "
+        "Una espera larga puede alargar el recorrido."
     ),
     "ramp_speed_warning": (
         "La velocidad supera el máximo recomendado para el período del evento activo."
@@ -255,7 +255,7 @@ STR_ES = {
         ("Rápido",
          "Usa capturas sleep más cortas para reducir el tiempo. La corriente promedio se pondera con el período de reposo real configurado; el cálculo no espera todo ese reposo. Puede perder eventos poco frecuentes."),
         ("Rampa comprimida",
-         "Cambia el voltaje continuamente entre V inicio y V fin. La velocidad (mV/s) controla cuánto tarda el recorrido; no se detiene para estabilizar cada nivel. Agrupa las muestras por SOC y calcula I promedio durante la rampa. Usa una velocidad baja si quieres más observaciones por zona."),
+         "Recorre V inicio a V fin en pasos de hasta Paso max. Espera la estabilizacion configurada antes de medir. La velocidad define la pendiente objetivo y una espera larga puede extender el recorrido."),
         ("Puntos, distribución y tiempos de captura",
          "• Puntos define la resolución SOC de la curva.\n"
          "• Uniforme reparte los puntos en SOC; Cerca del corte concentra resolución cerca del voltaje de corte.\n"
@@ -266,7 +266,7 @@ STR_ES = {
         ("Opciones de rampa",
          "• V inicio y V fin delimitan el recorrido.\n"
          "• Velocidad: 1 mV/s cambia 1 mV por segundo.\n"
-         "• Paso máx. (mV) y Período evento activo (s) sirven de referencia para el aviso de velocidad y tamaño de lectura.\n"
+         "• Paso max. limita el cambio entre niveles. Estabilizacion por paso define la espera antes de medir. El periodo activo se usa para el aviso de velocidad.\n"
          "• Micro-pasos con stop/restart reinicia la medición en cada cambio de tensión; ayuda con algunos DUTs pero aumenta la duración."),
         ("Brownout y parada de emergencia",
          "• Buscar brownout reduce el voltaje por pasos (Paso brownout y Pausa) hasta detectar una caída relativa de corriente o reinicio. Puede corromper memoria no volátil si el DUT escribe en ese momento.\n"
@@ -489,11 +489,11 @@ STR_EN = {
     "ramp_speed": "Speed (mV/s)",
     "ramp_max_step": "Max step (mV)",
     "ramp_active_period": "Active event period (s)",
-    "ramp_settle_s": "Post-step wait (s)",
+    "ramp_settle_s": "Settling per step (s)",
     "ramp_restart": "Micro-steps with stop/restart",
     "ramp_continuous_note": (
-        "Continuous ramp: does not wait for settling between voltages. "
-        "Use Stepped to measure each point after the configured wait."
+        "The ramp advances in steps up to the maximum and settles before measuring. "
+        "Long settling times may extend the sweep."
     ),
     "ramp_speed_warning": (
         "Speed exceeds the recommended maximum for the active event period."
@@ -584,7 +584,7 @@ STR_EN = {
         ("Fast",
          "Uses shorter sleep captures to reduce total time. Average current is weighted with the configured real sleep period; the sweep does not wait that full period. May miss infrequent events."),
         ("Compressed ramp",
-         "Sweeps voltage continuously between Start V and End V. Speed (mV/s) controls traversal time; it does not stop to settle at each level. Samples are grouped by SOC and average current is computed from the ramp data. Use a lower speed for more observations per region."),
+         "Sweeps from Start V to End V in steps up to Max step. Each step settles before measurement. Speed sets the target slope and long settling times may extend the sweep."),
         ("Points, distribution & capture times",
          "• Points sets the SOC curve resolution.\n"
          "• Uniform spaces points evenly in SOC; Near cutoff concentrates resolution near the cutoff voltage.\n"
@@ -595,7 +595,7 @@ STR_EN = {
         ("Ramp options",
          "• Start V and End V define the sweep range.\n"
          "• Speed: 1 mV/s changes 1 mV per second.\n"
-         "• Max step (mV) and Active event period (s) are references for the speed warning and read chunk size.\n"
+         "• Max step limits the voltage change between levels. Settling per step sets the wait before measurement. Active event period is used for the speed warning.\n"
          "• Micro-steps with stop/restart restarts measurement on each voltage step; helps some DUTs at the cost of extra duration."),
         ("Brownout & emergency stop",
          "• Find brownout steps voltage down (Brownout step and Pause) until a relative current drop or reset is detected. May corrupt non-volatile memory if the DUT is writing.\n"

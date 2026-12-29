@@ -37,7 +37,6 @@ from core.sweep import (
     estimate_sweep_seconds,
     export_sweep_csv,
     measure_settle_time,
-    recommended_max_speed_mv_s,
     run_brownout,
     run_ramp,
     run_sweep,
@@ -1015,15 +1014,12 @@ class BattLabApp(ctk.CTk):
         self.ramp_max_step_var = ctk.StringVar(value="25")
         self._row(body, STR["ramp_max_step"],
                   ctk.CTkEntry(body, textvariable=self.ramp_max_step_var, **self.entry_kw), 13,
-                  tooltip="No fija el incremento real de la rampa. Es el cambio máximo recomendado por período activo y ayuda a calcular el tamaño de los bloques de lectura. La salida se programa en mV enteros; a 1 mV/s cambia 1 mV por segundo.")
+                  tooltip="Maximo cambio de voltaje entre niveles. La rampa mantiene cada nivel durante la estabilizacion y la medicion. La velocidad indica la pendiente objetivo.")
         self.ramp_active_period_var = ctk.StringVar(value="1.0")
-        self._row(body, STR["ramp_active_period"],
-                  ctk.CTkEntry(body, textvariable=self.ramp_active_period_var, **self.entry_kw), 14,
-                  tooltip="Período del evento activo esperado. Junto con Paso máx. calcula la velocidad máxima recomendada; no controla la duración de captura.")
-        self.ramp_settle_var = ctk.StringVar(value="0.3")
+        self.ramp_settle_var = ctk.StringVar(value="2.0")
         self._row(body, STR["ramp_settle_s"],
                   ctk.CTkEntry(body, textvariable=self.ramp_settle_var, **self.entry_kw), 15,
-                  tooltip="Descarta los primeros segundos de muestras tras cada cambio de voltaje en la rampa para evitar las caídas a 0 mA por transitorio del regulador/autorango. Pon 0 para desactivar.")
+                  tooltip="Tiempo que se mantiene cada voltaje antes de medir. Durante la espera se descartan las muestras del regulador. La rampa avanza en pasos de hasta Paso máx.")
         self.ramp_restart_var = ctk.BooleanVar(value=False)
         ramp_restart_check = ctk.CTkCheckBox(
             body, text=STR["ramp_restart"], variable=self.ramp_restart_var,
@@ -1144,7 +1140,7 @@ class BattLabApp(ctk.CTk):
             ramp_speed_mv_s=abs(self._float(self.ramp_speed_var.get(), 5.0)),
             ramp_max_step_mv=max(1.0, self._float(self.ramp_max_step_var.get(), 25.0)),
             ramp_active_period_s=max(0.05, self._float(self.ramp_active_period_var.get(), 1.0)),
-            ramp_settle_s=max(0.0, self._float(self.ramp_settle_var.get(), 0.3)),
+            ramp_settle_s=max(0.0, self._float(self.ramp_settle_var.get(), 2.0)),
             ramp_restart_each_step=bool(self.ramp_restart_var.get()),
             brownout_step_mv=max(1, int(self._float(self.brownout_step_var.get(), 50))),
             brownout_pause_s=max(0.1, self._float(self.brownout_pause_var.get(), 3.0)),
@@ -1179,13 +1175,10 @@ class BattLabApp(ctk.CTk):
                 end_mv = int(round(cfg.ramp_end_v * 1000.0))
                 seconds = estimate_ramp_seconds(
                     start_mv, end_mv, cfg.ramp_speed_mv_s, cfg.ramp_restart_each_step,
-                    cfg.ramp_max_step_mv, cfg.settle_s)
-                recommended = recommended_max_speed_mv_s(
-                    cfg.ramp_active_period_s, cfg.ramp_max_step_mv)
+                    cfg.ramp_max_step_mv, cfg.ramp_settle_s)
+                seconds += cfg.active_capture_s + cfg.transient_discard_s
                 note = f"Tiempo estimado: {seconds / 60.0:.1f} min"
                 extra = STR["ramp_continuous_note"]
-                if cfg.ramp_speed_mv_s > recommended:
-                    extra += " " + STR["ramp_speed_warning"]
             else:
                 seconds = estimate_sweep_seconds(cfg, cfg.num_points)
                 note = f"{cfg.num_points} puntos · tiempo estimado: {seconds / 60.0:.1f} min"

@@ -303,7 +303,7 @@ class SweepConfig:
     ramp_speed_mv_s: float = DEFAULT_RAMP_SPEED_MV_S
     ramp_max_step_mv: float = DEFAULT_MAX_STEP_MV
     ramp_active_period_s: float = 1.0
-    ramp_settle_s: float = 0.30           # discard transient samples after each V step
+    ramp_settle_s: float = 2.0            # hold and drain samples after each V step
     ramp_restart_each_step: bool = False  # fallback for device-specific safety
     cycle_threshold_ma: float = 1.0
     # Brownout discovery
@@ -323,8 +323,8 @@ class SweepPoint:
     voltage_mv: int
     ocv_v: float = 0.0
     esr_ohm: float = 0.0
-    i_active_ma: float = 0.0
-    i_sleep_ma: float = 0.0
+    i_active_ma: Optional[float] = 0.0
+    i_sleep_ma: Optional[float] = 0.0
     i_avg_ma: float = 0.0
     active_duration_s: float = 0.0
     sleep_duration_s: float = 0.0
@@ -771,11 +771,11 @@ def estimate_ramp_seconds(
 ) -> float:
     delta = abs(float(start_mv) - float(end_mv))
     speed = max(1e-9, float(speed_mv_s))
-    moving = delta / speed
-    if not restart_each_step:
-        return moving
-    steps = max(1, int(math.ceil(delta / max(1.0, float(max_step_mv)))))
-    return moving + steps * (float(settle_s) + 0.05)
+    step = max(1, int(max_step_mv))
+    full_steps, remainder = divmod(delta, step)
+    minimum_hold = max(0.0, float(settle_s)) + 0.05
+    return (minimum_hold + int(full_steps) * max(step / speed, minimum_hold)
+            + (max(remainder / speed, minimum_hold) if remainder else 0.0))
 
 
 def run_ramp(
@@ -785,11 +785,11 @@ def run_ramp(
     cancel: Optional[Callable[[], bool]] = None,
     progress: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> SweepResult:
-    """Change voltage continuously (or in micro-steps) and analyze the trace.
+    """Measure a compressed discharge in voltage steps after settling.
 
     ``set_source_voltage()`` in ppk2-api 0.9.2 is safe while measuring, so the
-    default keeps the measurement running.  Micro-step mode optionally calls
-    ``device.restart_measure()`` for devices that need stop/restart.
+    default keeps the measurement running. Each level is held and drained
+    before measuring. Optionally restart measurement at each step.
     """
     def check_cancel():
         if cancel is not None and cancel():
@@ -817,22 +817,14 @@ def run_ramp(
     speed = abs(float(config.ramp_speed_mv_s))
     if speed <= 0:
         raise ValueError("La velocidad de rampa debe ser mayor que cero.")
-    recommended = recommended_max_speed_mv_s(
-        config.ramp_active_period_s, config.ramp_max_step_mv)
-    if speed > recommended and math.isfinite(recommended):
-        warnings.append(
-            f"Velocidad {speed:.1f} mV/s por encima del máximo recomendado "
-            f"({recommended:.1f} mV/s) para un paso de {config.ramp_max_step_mv:g} mV "
-            f"por evento activo.")
+    recommended = None
 
     max_step = max(1.0, float(config.ramp_max_step_mv))
     ramp_settle = max(0.0, float(config.ramp_settle_s))
-    # One chunk never advances more than half a maximum step.
-    dt = min(0.05, max(0.005, max_step / speed * 0.5))
     delta = float(end_mv - start_mv)
     total_estimate = estimate_ramp_seconds(
         start_mv, end_mv, speed, config.ramp_restart_each_step,
-        max_step, config.settle_s)
+        max_step, ramp_settle) + config.active_capture_s + config.transient_discard_s
     direction = 1.0 if delta >= 0 else -1.0
     span = abs(delta)
 
@@ -840,7 +832,7 @@ def run_ramp(
     trace: List[Tuple[float, float, float, float]] = []
     try:
         device.set_voltage_mv(start_mv)
-        device.settle(0.2)
+        device.settle(ramp_settle)
         initial = device.capture_samples(config.active_capture_s, config.transient_discard_s)
         i_ref = reference_current(initial, config.drop_criterion)
         if i_ref <= 0:
@@ -852,25 +844,36 @@ def run_ramp(
 
         started = time.monotonic()
         current_mv = start_mv
-        max_chunks = max(100, int(span / max(1e-9, speed * dt)) + 100)
-        for _ in range(max_chunks):
+        step_mv = max(1, int(max_step))
+        while True:
             check_cancel()
-            elapsed = time.monotonic() - started
-            target_mv = int(round(start_mv + direction * speed * elapsed))
-            target_mv = max(min(start_mv, end_mv), min(max(start_mv, end_mv), target_mv))
-            stepped = target_mv != current_mv
-            if stepped:
+            # Hold each programmed voltage while the regulator settles. The
+            # remaining dwell sets the requested average slope.
+            if trace or current_mv != start_mv:
+                device.set_voltage_mv(current_mv)
                 if config.ramp_restart_each_step and hasattr(device, "restart_measure"):
                     device.restart_measure()  # type: ignore[attr-defined]
-                    device.settle(config.settle_s)
-                current_mv = target_mv
-                device.set_voltage_mv(current_mv)
-            # Discard samples immediately after a voltage change so regulator /
-            # auto-range transients do not appear as zero-current spikes.
-            discard_s = ramp_settle if stepped else 0.0
-            samples = device.capture_samples(dt, discard_s)
+                device.settle(ramp_settle)
+            distance = abs(current_mv - start_mv) if not trace else abs(current_mv - trace[-1][1])
+            dwell = max(0.05, distance / speed - ramp_settle)
+            # Read bounded blocks to retain the observed current throughout
+            # the hold without allocating a whole slow step of raw samples.
+            remaining = dwell
+            total, count, peak = 0.0, 0, float("-inf")
+            while remaining > 1e-9:
+                check_cancel()
+                block_s = min(0.25, remaining)
+                samples = device.capture_samples(block_s, 0.0)
+                values = _finite_values(samples)
+                if not values:
+                    raise RuntimeError("La rampa no recibió muestras válidas después de estabilizar.")
+                total += sum(values)
+                count += len(values)
+                peak = max(peak, max(values))
+                remaining -= block_s
             trace.append((time.monotonic() - started, float(current_mv),
-                          sample_average(samples), sample_peak(samples)))
+                          total / count, peak))
+            elapsed = time.monotonic() - started
             done_mv = abs(current_mv - start_mv)
             pct = 100.0 * done_mv / span if span > 0 else 100.0
             emit({"type": "ramp_progress", "percent": min(100.0, pct),
@@ -879,6 +882,7 @@ def run_ramp(
                   "voltage_mv": current_mv, "current_ma": trace[-1][2]})
             if span == 0 or done_mv >= span:
                 break
+            current_mv += int(direction) * min(step_mv, abs(end_mv - current_mv))
     finally:
         _end_session(device)
 
@@ -1017,15 +1021,10 @@ def analyze_ramp(
     profile: SocProfile,
     i_ref_ma: float,
 ) -> SweepResult:
-    """Segment a ramp trace, detect anomalies and integrate the I(V) curve."""
+    """Group observed ramp current by SOC and integrate the I(V) curve."""
     warnings: List[str] = []
-    cycles = segment_cycles(trace, config.cycle_threshold_ma)
-    if not cycles:
-        warnings.append("No se detectaron ciclos activos en la traza de rampa.")
-    anomalies = detect_anomalies(cycles)
-    anomaly_by_cycle: Dict[int, List[str]] = {}
-    for anomaly in anomalies:
-        anomaly_by_cycle.setdefault(anomaly.cycle_index, []).append(anomaly.kind)
+    # A continuous load has no separately measured active or sleep states.
+    anomalies: List[Anomaly] = []
 
     soc_values, cutoff = select_soc_points(
         profile, config.cutoff_v, config.cells_series, config.num_points, config.distribution)
@@ -1037,7 +1036,6 @@ def analyze_ramp(
     # extrapolating every bin with the configured 1 s + 60 s duty cycle can
     # turn brief read gaps during voltage updates into a fictitious sleep load.
     sample_bins: Dict[int, List[Tuple[float, float, float]]] = {}
-    cycle_bins: Dict[int, List[Cycle]] = {}
     n_bins = max(2, int(config.num_points))
     soc_span = max(1e-9, (100.0 - cutoff.soc_floor))
 
@@ -1068,9 +1066,6 @@ def analyze_ramp(
     for row, weight in zip(ordered_trace, sample_weights):
         sample_bins.setdefault(bin_for_voltage(row[1]), []).append((row[1], row[2], weight))
 
-    for cycle in cycles:
-        cycle_bins.setdefault(bin_for_voltage(cycle.avg_voltage_mv), []).append(cycle)
-
     points: List[SweepPoint] = []
     for bin_index in sorted(sample_bins, reverse=True):
         group = sample_bins[bin_index]
@@ -1079,34 +1074,23 @@ def analyze_ramp(
         weights = [entry[2] for entry in group]
         avg_v = _weighted_mean(voltages, weights)
         i_avg = _weighted_mean(currents, weights)
-        active_entries = [(v, w) for v, w in zip(currents, weights)
-                          if v > config.cycle_threshold_ma]
-        sleep_entries = [(v, w) for v, w in zip(currents, weights)
-                         if v <= config.cycle_threshold_ma]
-        active_i = _weighted_mean([v for v, _ in active_entries], [w for _, w in active_entries])
-        # If no genuine below-threshold samples were observed, there is no
-        # sleep phase in this bin (for example, a resistor remains loaded).
-        sleep_i = (_weighted_mean([v for v, _ in sleep_entries], [w for _, w in sleep_entries])
-                   if sleep_entries else active_i)
         soc = soc_from_voltage(profile, avg_v, i_ref_ma, config.cells_series,
                                config.cells_parallel,
                                use_esr=str(config.drop_criterion).lower() not in ("none", "ninguna"))
         if soc < cutoff.soc_floor - 1e-6:
             continue
         ocv_v, esr_ohm = interpolate_ocv_esr(profile, soc)
-        anomaly_cycles = cycle_bins.get(bin_index, [])
-        kinds = sorted({kind for c in anomaly_cycles for kind in anomaly_by_cycle.get(c.index, [])})
         points.append(SweepPoint(
             soc_percent=float(soc),
             voltage_mv=int(round(avg_v)),
             ocv_v=float(ocv_v),
             esr_ohm=float(esr_ohm),
-            i_active_ma=float(active_i),
-            i_sleep_ma=float(sleep_i),
+            i_active_ma=None,
+            i_sleep_ma=None,
             i_avg_ma=float(i_avg),
-            active_duration_s=float(config.active_capture_s),
-            sleep_duration_s=float(config.real_sleep_period_s),
-            anomalies=kinds,
+            active_duration_s=0.0,
+            sleep_duration_s=0.0,
+            anomalies=[],
         ))
     points.sort(key=lambda p: p.soc_percent, reverse=True)
     result = _finalize_result(config, profile, points, warnings, i_ref_ma, cutoff, anomalies)
@@ -1192,7 +1176,8 @@ def export_sweep_csv(path: str | Path, result: SweepResult) -> Path:
         for p in result.points:
             writer.writerow([f"{p.soc_percent:.6f}", p.voltage_mv,
                              f"{p.ocv_v:.6f}", f"{p.esr_ohm:.6f}",
-                             f"{p.i_active_ma:.6f}", f"{p.i_sleep_ma:.6f}",
+                             "" if p.i_active_ma is None else f"{p.i_active_ma:.6f}",
+                             "" if p.i_sleep_ma is None else f"{p.i_sleep_ma:.6f}",
                              f"{p.i_avg_ma:.6f}", f"{p.segment_hours:.6f}",
                              f"{p.cumulative_hours:.6f}", "|".join(p.anomalies)])
     return path

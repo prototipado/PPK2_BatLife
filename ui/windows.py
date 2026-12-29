@@ -408,20 +408,22 @@ class SweepResultWindow(ctk.CTkToplevel):
         iv_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
         iv_frame.grid_rowconfigure(1, weight=1)
         iv_frame.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(iv_frame, text=STR["sweep_chart_iv"], font=ctk.CTkFont(weight="bold"),
+        iv_title = "Corriente vs V" if result.mode == "ramp" else STR["sweep_chart_iv"]
+        ctk.CTkLabel(iv_frame, text=iv_title, font=ctk.CTkFont(weight="bold"),
                      text_color=colors["text"]).grid(row=0, column=0, sticky="w", padx=8, pady=3)
         self.iv_plot = MplPlot(iv_frame, title="", xlabel="V", ylabel="Corriente (mA)",
                                colors=colors, figsize=(5.2, 2.8), save_name="barrido_iv")
         self.iv_plot.widget.grid(row=1, column=0, sticky="nsew", padx=6)
         self.iv_plot.get_toolbar().grid(row=2, column=0, sticky="w", padx=6, pady=(2, 4))
         iv_note = (
-            "I prom es la media temporal observada durante la rampa."
+            "La curva muestra la corriente medida después de estabilizar cada voltaje."
             if result.mode == "ramp" else
             "I prom pondera I activa y reposo con los tiempos configurados."
         )
         ctk.CTkLabel(
             iv_frame,
-            text=iv_note + " Los puntos rojos son alertas detectadas, no muestras adicionales.",
+            text=iv_note + ("" if result.mode == "ramp" else
+                            " Los puntos rojos señalan alertas detectadas."),
             text_color=colors["muted"], justify="left", anchor="w", wraplength=540,
             font=ctk.CTkFont(size=9),
         ).grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 5))
@@ -450,13 +452,16 @@ class SweepResultWindow(ctk.CTkToplevel):
         table_wrap.grid_rowconfigure(1, weight=1)
         ctk.CTkLabel(table_wrap, text=STR["sweep_summary"], font=ctk.CTkFont(weight="bold"),
                      text_color=colors["accent"]).grid(row=0, column=0, sticky="w", padx=10, pady=(5, 2))
-        headers = (STR["tbl_soc"], STR["tbl_voltage"], STR["tbl_i_avg"],
-                   STR["tbl_i_active"], STR["tbl_i_sleep"],
-                   STR["tbl_segment_h"], STR["tbl_cum_h"], STR["tbl_anomaly"])
+        is_ramp = result.mode == "ramp"
+        headers = (STR["tbl_soc"], STR["tbl_voltage"],
+                   "I medida (mA)" if is_ramp else STR["tbl_i_avg"])
+        if not is_ramp:
+            headers += (STR["tbl_i_active"], STR["tbl_i_sleep"])
+        headers += (STR["tbl_segment_h"], STR["tbl_cum_h"], STR["tbl_anomaly"])
         header_frame = ctk.CTkScrollableFrame(table_wrap, fg_color="transparent", height=150)
         header_frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
-        header_frame.grid_columnconfigure((0, 1, 2, 3, 4, 5, 6), weight=1)
-        header_frame.grid_columnconfigure(7, weight=2)
+        for col in range(len(headers)):
+            header_frame.grid_columnconfigure(col, weight=2 if col == len(headers) - 1 else 1)
         hfont = ctk.CTkFont(size=11, weight="bold")
         for col, text in enumerate(headers):
             ctk.CTkLabel(header_frame, text=text, text_color=colors["muted"],
@@ -467,14 +472,17 @@ class SweepResultWindow(ctk.CTkToplevel):
                 f"{point.soc_percent:.1f}",
                 f"{point.voltage_mv}",
                 fmt_num("avg_ma", point.i_avg_ma),
-                fmt_num("avg_ma", point.i_active_ma),
-                fmt_num("avg_ma", point.i_sleep_ma),
+            )
+            if not is_ramp:
+                values += (fmt_num("avg_ma", point.i_active_ma),
+                           fmt_num("avg_ma", point.i_sleep_ma))
+            values += (
                 fmt_num("life_h", point.segment_hours),
                 fmt_num("life_h", point.cumulative_hours),
                 ", ".join(point.anomalies) or "-",
             )
             for col, text in enumerate(values):
-                color = colors["danger"] if col == 7 and point.anomalies else colors["text"]
+                color = colors["danger"] if col == len(headers) - 1 and point.anomalies else colors["text"]
                 ctk.CTkLabel(header_frame, text=text, text_color=color, anchor="w",
                              font=ctk.CTkFont(size=11)).grid(row=row, column=col, sticky="ew",
                                                              padx=4, pady=1)
@@ -548,16 +556,17 @@ class SweepResultWindow(ctk.CTkToplevel):
                                    label=STR["sweep_curve_label"])
         if xs:
             self.iv_plot.plot_line(xs, ys, color=self.colors["accent"], linewidth=1.4,
-                                   label="I promedio ponderada")
-            self.iv_plot.plot_line(
-                xs, [p.i_active_ma for p in points], color=self.colors["accent2"],
-                linewidth=1.1, label="I activa",
-            )
-            self.iv_plot.plot_line(
-                xs, [p.i_sleep_ma for p in points], color=self.colors["warn"],
-                linewidth=1.1, label="I sleep",
-            )
-            if result.anomalies:
+                                   label="I medida por tramo" if result.mode == "ramp" else "I promedio ponderada")
+            if result.mode != "ramp":
+                self.iv_plot.plot_line(
+                    xs, [p.i_active_ma for p in points], color=self.colors["accent2"],
+                    linewidth=1.1, label="I activa",
+                )
+                self.iv_plot.plot_line(
+                    xs, [p.i_sleep_ma for p in points], color=self.colors["warn"],
+                    linewidth=1.1, label="I sleep",
+                )
+            if result.anomalies and result.mode != "ramp":
                 ax, ay = [], []
                 for anomaly in result.anomalies:
                     nearest = min(points, key=lambda p: abs(p.voltage_mv - anomaly.voltage_mv))

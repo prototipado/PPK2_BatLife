@@ -48,36 +48,53 @@ Los saltos casi idénticos de **`+35 %`** observados en dos décadas distintas (
 
 ---
 
-## 2. Ensayo `test_lipo`: Barrido escalonado LiPo (`50` puntos, `4,10 → 2,50 V`) vs fuel gauge MAX
+## 2. Ensayo `test_lipo` con descarga simulada y gauge
 
-Archivos en `test/test_lipo/`:
-- `barrido_descarga.csv` / `.json` (modo **Escalonado**, `50` puntos `SOC 100 → 0 %`, `V_set = 4,098 → 2,497 V`, `cutoff_v = 2,0 V`, `0` anomalías).
-- `graphs_20261228_154433.csv` / `.png` (`71` muestras del gauge MAX, `15:38:34 → 15:44:32`, `63` activas y `8` post-corte).
-- `comparativa_ppk2_vs_max.png` (gráfico comparativo `I(V)` y resistencia aparente `V/I`).
+### Archivos y condiciones
 
-![Comparativa PPK2 Escalonado vs MAX Gauge](test_lipo/comparativa_ppk2_vs_max.png)
+El PPK2 programó una rampa de 4,2 a 2,5 V a 0,5 mV/s. La duración nominal es 3.400 s. El JSON registra el voltaje programado, la corriente y el tiempo relativo. `barrido_descarga_curva.csv` contiene la traza y `barrido_descarga.csv` resume los tramos SOC. El perfil seleccionado usa una capacidad nominal de 2.600 mAh y un corte configurado de 2,0 V.
 
-### Comparativa de corriente vs voltaje (carga activa, pre-corte)
+El gauge registró 553 muestras en `graphs_20261228_164924.csv`, desde 15:52:40,894 hasta 16:49:22,343. Su intervalo abarca 3.401,449 s. `history.csv` registra R_LOAD ON a las 15:52:11 y el cambio de protección a las 16:40:23. Las corrientes negativas del gauge indican descarga. Para comparar magnitudes se usa su valor absoluto.
 
-| Rango V | PPK2 (mA) | PPK2 V/I (Ω) | MAX (mA) | MAX V/I (Ω) | Dif. (mA) | Dif. (%) |
-|---|---:|---:|---:|---:|---:|---:|
-| 4,0–4,1 V | 46,95 | 86,3 | 41,96 | 96,2 | +4,98 | +11,9 % |
-| 3,9–4,0 V | 45,62 | 86,6 | 40,92 | 96,6 | +4,70 | +11,5 % |
-| 3,8–3,9 V | 44,24 | 87,2 | 40,07 | 96,2 | +4,17 | +10,4 % |
-| 3,7–3,8 V | 43,11 | 87,2 | 39,06 | 96,2 | +4,04 | +10,4 % |
-| 3,6–3,7 V | 41,58 | 87,7 | 37,98 | 96,0 | +3,59 | +9,5 % |
-| 3,5–3,6 V | 38,29 | 92,9 | 37,17 | 96,1 | +1,12 | +3,0 % |
-| 3,4–3,5 V | 35,15 | 98,7 | 35,86 | 96,0 | −0,71 | −2,0 % |
-| 3,3–3,4 V | 34,27 | 98,7 | 34,45 | 97,6 | −0,19 | −0,5 % |
-| 3,2–3,3 V | 32,97 | 99,0 | 32,81 | 98,1 | +0,16 | +0,5 % |
-| 3,0–3,1 V | 30,92 | 99,2 | 30,94 | 100,1 | −0,02 | −0,1 % |
+![Corriente frente a voltaje del PPK2](test_lipo/barrido_iv.png)
 
-- **Sin espigas ni anomalías**: al usar el barrido escalonado con estabilización por punto, la curva es completamente limpia (`0` anomalías) y no presenta caídas a `0 mA`.
-- **Por debajo de `3,55 V` (`< 36 mA`)**: coincidencia sobresaliente entre PPK2 y MAX gauge (**−2,0 % a +0,5 %**, con solo `−0,02 mA` / `−0,1 %` en `3,0–3,1 V`).
-- **Salto de escala del PPK2 en `~3,58 V` (`~40 mA`)**: reproducible exactamente igual que en la rampa anterior; `V/I` pasa de **86,3–87,7 Ω** (`+9,5 %` .. `+11,9 %` sobre el MAX) a **98,7–99,2 Ω**.
+![Registro del gauge](test_lipo/graphs_20261228_164928.png)
 
-### Corte por bajo voltaje (UVP)
+### Activación de UVP
 
-- **PPK2**: en `SOC = 2,0 %` (`V = 3067 mV`) mide `30,92 mA` (`99,2 Ω`); en `SOC = 0,0 %` (`V = 2497 mV`) ya cortó la protección y cae a **`0,148 mA`**.
-- **Gauge MAX**: última muestra activa en `t = 319,0 s` (`VCell = 3,097 V`, `|I| = 30,94 mA`); en `t = 324,1 s` (`VCell = 3,028 V`) cae a **`0,16 mA`**.
-- **Autonomía estimada (PPK2, `LiIon.csv`, 2600 mAh)**: vida integrada **65,00 h**, método simple **54,79 h** (diferencia **+18,64 %**).
+| Registro | Tiempo | VCell o voltaje programado | Corriente |
+|---|---:|---:|---:|
+| Gauge, última muestra con carga antes de UVP | 16:40:20,936 | 2,7392 V | −28,125 mA |
+| Historial, UVP y DIS FET desactivado | 16:40:23 | Sin lectura de tensión | Sin lectura de corriente |
+| Gauge, primera muestra de corriente baja | 16:40:26,407 | 2,7409 V | −0,3125 mA |
+| PPK2, transición sostenida a corriente baja | 2.858,5 s relativos | 2,771 V | 0,131 mA |
+
+El historial indica `+UVP -DIS FET | UVP, CHG FET` con `Prot=0x0008`. La corriente del gauge cae aproximadamente un 98,9 % entre las dos muestras indicadas. La resolución temporal del gauge sitúa la transición entre esas muestras. El promedio `AvgCurrent` de la primera muestra de baja corriente todavía marca −14,0625 mA por el filtrado.
+
+El PPK2 muestra una caída sostenida cerca de 2,771 V programados. La diferencia respecto a VCell inmediatamente antes del evento es de unos 32 mV. El tiempo de la traza es relativo y no tiene una marca absoluta de inicio. Si se alinean los inicios del registro del gauge y de la rampa, las transiciones quedan a pocos segundos entre sí. La sincronización exacta requiere una marca común. VCell y la consigna del PPK2 son magnitudes distintas.
+
+### Corriente durante la descarga
+
+Se compararon medianas de corriente en intervalos de 100 mV usando la consigna del PPK2 y VCell del gauge. Se excluyeron lecturas de magnitud inferior a 10 mA para comparar la fase con carga. Esta comparación por tensión agrupa muestras de ambos equipos y conserva diferencias de muestreo y de tensión real.
+
+| Intervalo (V) | PPK2 (mA) | Gauge (mA) | Diferencia PPK2/gauge |
+|---|---:|---:|---:|
+| 4,1–4,2 | 48,39 | 42,81 | +13,03 % |
+| 4,0–4,1 | 46,94 | 42,19 | +11,27 % |
+| 3,8–3,9 | 44,18 | 40,08 | +10,24 % |
+| 3,6–3,7 | 41,39 | 37,97 | +9,00 % |
+| 3,5–3,6 | 35,99 | 36,88 | −2,40 % |
+| 3,4–3,5 | 34,88 | 35,78 | −2,52 % |
+| 3,2–3,3 | 32,74 | 33,75 | −3,00 % |
+| 3,0–3,1 | 30,68 | 31,88 | −3,76 % |
+| 2,8–2,9 | 28,52 | 29,53 | −3,42 % |
+
+La diferencia cambia de signo entre 3,5 y 3,6 V. Es compatible con un cambio de rango o una diferencia de calibración del PPK2. Para atribuirla a una causa concreta hace falta comparar con una referencia independiente y revisar las tensiones en los mismos terminales. La resistencia aparente también varía con el voltaje en los datos del gauge.
+
+La traza PPK2 contiene 55.627 registros y 1.894 tienen magnitud inferior a 0,1 mA. Hay valores bajos aislados antes del corte sostenido. La adquisición anterior cambiaba el voltaje mientras medía y descartaba muestras según `ramp_settle_s = 0,3 s`. Esos valores aislados pueden corresponder a transitorios o lecturas durante cambios de rango. La traza por sí sola no identifica su causa. El nuevo modo mantiene cada nivel durante la estabilización y mide después. Conviene repetir el ensayo para cuantificar el efecto.
+
+### Capacidad y estimación de vida
+
+La integral trapezoidal de `Current` del gauge durante todo el registro da aproximadamente 28,52 mAh de descarga. El registro incluye el período posterior a UVP. La rampa simula voltaje de batería y esta integral mide la carga consumida durante el ensayo de unos 57 minutos. `FullCapNom = 2600 mAh` es un valor nominal del gauge. El historial y esta integral no permiten medir la capacidad química de una celda.
+
+El JSON informa 63,96 h de vida integrada y 53,95 h por el método simple. Son estimaciones del modelo con 2.600 mAh nominales. El corte configurado de 2,0 V queda por debajo del OCV mínimo del perfil y genera un aviso. La protección UVP interrumpe el consumo antes de alcanzar ese corte. Para estimar autonomía utilizable se debe considerar el umbral efectivo de protección y la cobertura de SOC anterior al corte. El resultado integrado guardado incluye datos próximos al corte y requiere revisar ese límite antes de usarlo como autonomía del sistema.
